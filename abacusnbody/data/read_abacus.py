@@ -26,10 +26,11 @@ from os.path import basename
 import numpy as np
 from astropy.table import Table
 
+from ._aurora_layouts import HEALSTRUCT, MAPNODE, OUTPUT_PARTICLE
 from .bitpacked import unpack_pids, unpack_rvint
-from .healstruct import LAYOUT as _HEALSTRUCT_LAYOUT, unpack_healstruct
-from .maplog import LAYOUT as _MAPLOG_LAYOUT, unpack_maplog
-from .output_particle import LAYOUT as _OUTPUT_PARTICLE_LAYOUT, unpack_output_particle
+from .healstruct import LAYOUT as _HEALSTRUCT_LAYOUT
+from .maplog import LAYOUT as _MAPLOG_LAYOUT
+from .output_particle import LAYOUT as _OUTPUT_PARTICLE_LAYOUT
 from .pack9 import unpack_pack9
 
 __all__ = ['read_asdf']
@@ -276,6 +277,8 @@ _OUTPUT_PARTICLE_LAYOUT_KEYS = {
 
 
 def _handle_output_particle(data, header, load, dtype, *, colname, **_unused):
+    from ._aurora_reader import unpack
+
     layout_key = _OUTPUT_PARTICLE_LAYOUT_KEYS[colname]
     layout = header.get(layout_key)
     if layout is not None and layout != _OUTPUT_PARTICLE_LAYOUT:
@@ -284,11 +287,13 @@ def _handle_output_particle(data, header, load, dtype, *, colname, **_unused):
             f'layout this reader supports ({_OUTPUT_PARTICLE_LAYOUT!r})'
         )
     fields = None if load == 'all' else load
-    cols = unpack_output_particle(data, fields=fields, float_dtype=dtype)
+    cols = unpack(OUTPUT_PARTICLE, data, fields, dtype)
     return cols, len(data)
 
 
 def _handle_healstruct(data, header, load, dtype, **_unused):
+    from ._aurora_reader import unpack
+
     layout = header.get('HealStructLayout')
     if layout is not None and layout != _HEALSTRUCT_LAYOUT:
         raise ValueError(
@@ -296,11 +301,13 @@ def _handle_healstruct(data, header, load, dtype, **_unused):
             f'layout this reader supports ({_HEALSTRUCT_LAYOUT!r})'
         )
     fields = None if load == 'all' else load
-    cols = unpack_healstruct(data, fields=fields)
+    cols = unpack(HEALSTRUCT, data, fields)
     return cols, len(data)
 
 
 def _handle_maplog(data, header, load, dtype, **_unused):
+    from ._aurora_reader import unpack
+
     # Files written before the multiplicity word was split (count in the low 24 bits,
     # rel_vel_healpix in the top byte) carry no MapLogLayout key at all. Those predate
     # the split, so an absent key is accepted; a present-but-different one is not.
@@ -311,7 +318,7 @@ def _handle_maplog(data, header, load, dtype, **_unused):
             f'layout this reader supports ({_MAPLOG_LAYOUT!r})'
         )
     fields = None if load == 'all' else load
-    cols = unpack_maplog(data, fields=fields, float_dtype=dtype)
+    cols = unpack(MAPNODE, data, fields, dtype)
     return cols, len(data)
 
 
