@@ -349,6 +349,15 @@ def _run_all(executor, fn, n, cancel):
     return [f.result() for f in futures]
 
 
+def _header_arrays(layout, names, info):
+    try:
+        return {name: layout.extras[name](info.header) for name in names}
+    except KeyError as e:
+        raise ValueError(
+            f'{info.path}: the header lacks {e}, which the requested fields need'
+        ) from None
+
+
 # Past 32 workers, throughput grew little on a 48-core Genoa socket (1.2x at 48, none
 # beyond), and each worker holds ~30 MiB of chunk buffers.
 _MAX_DEFAULT_THREADS = 32
@@ -373,6 +382,8 @@ def read(
     nthreads = nthreads or default_nthreads()
     decode = codegen.decoder(layout, [f for f in layout.fields if f in fields])
     filt = codegen.compile_where(layout, where) if where is not None else None
+    needed = set(decode.extras) | set(filt.extras if filt is not None else ())
+    extras = [_header_arrays(layout, needed, info) for info in infos]
     kernel_float = float_dtype if _writable(float_dtype) else np.float32
 
     nfiles = min(nthreads_io or nthreads, len(infos))
@@ -395,7 +406,7 @@ def read(
 
             def scan_decode(k):
                 def task(words, row):
-                    decode(words, outs, int(offsets[k]) + row)
+                    decode(words, outs, int(offsets[k]) + row, extras[k])
 
                 _scan(infos[k], pool, task, nbufs, scratch, cancel)
 
@@ -405,7 +416,7 @@ def read(
             def scan_filter(k):
                 def task(words, row):
                     dst = np.empty_like(words)
-                    n = filt(words, dst, 0)
+                    n = filt(words, dst, 0, extras[k])
                     # keep a mostly-empty buffer alive only if the copy would cost more
                     return dst[:n].copy() if n < len(words) // 2 else dst[:n]
 
@@ -418,7 +429,7 @@ def read(
             for k, ps in enumerate(pieces):
                 for p in ps:
                     if len(p):
-                        futures.append(pool.submit(decode, p, outs, off))
+                        futures.append(pool.submit(decode, p, outs, off, extras[k]))
                         off += len(p)
             for f in futures:
                 f.result()

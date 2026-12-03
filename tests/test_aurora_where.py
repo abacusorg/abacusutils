@@ -29,6 +29,9 @@ def predicate_args(layout, pred, cols, header):
     """The arguments `pred` would receive, as reference arrays, one entry per record."""
     args = {}
     for name in inspect.signature(pred).parameters:
+        if name == 'redshift':  # the kernel compares in float64
+            args[name] = np.asarray(header['Step_to_Z'], np.float64)[cols['timestep']]
+            continue
         field, comp = layout.components[name]
         args[name] = cols[field] if cols[field].ndim == 1 else cols[field][:, comp]
     return args
@@ -50,6 +53,10 @@ WHERE_CASES = [
         ),
     ),
     (MAPLOG, lambda x, y, z: (x - _CX) ** 2 + (y - _CY) ** 2 + (z - _CZ) ** 2 < _R2),
+    (
+        MAPLOG,
+        lambda redshift, node_type: (redshift < 0.2) & (node_type != NODE_FORMATION),
+    ),
     (MAPLOG, lambda pid_i, node_type: (node_type == NODE_FORMATION) & (pid_i > 10)),
     (MAPLOG, lambda mult_sec: mult_sec > 0),
     (SUBSAMPLE, lambda is_map, mult: is_map & (mult >= 50)),
@@ -76,7 +83,7 @@ def test_where_matches_reference(path, pred):
         warnings.simplefilter('error')  # these must take the compiled path
         t = read_asdf(path, load='all', where=pred)
     assert len(t) == mask.sum()
-    for name in layout.fields:
+    for name in layout.stored_fields:
         assert_column(t[name], want[name][mask], name)
 
 

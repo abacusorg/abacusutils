@@ -6,13 +6,14 @@ the record it reads and one Numba expression per output component, written in te
 locals ``w0, w1, ...`` (the record's 32-bit words). The decode and filter kernels
 in :mod:`._aurora_codegen` are generated from these tables.
 
-Expressions may index the lookup tables in :data:`LUTS`, which are passed to the kernels
-as arguments. The kernels load each word as ``int64``, so integer arithmetic
+Expressions may index the lookup tables in :data:`LUTS` and the per-file arrays named in
+``Field.extra`` (built from the file header by ``Layout.extras``); both are passed to the
+kernels as arguments. The kernels load each word as ``int64``, so integer arithmetic
 stays in ``int64``: with ``uint32`` words, Numba would type ``w >> k`` as ``uint64`` and
 turn expressions mixing it with ``int64`` into ``float64``.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dc_field
 
 import numpy as np
 
@@ -39,6 +40,8 @@ class Field:
     dtype: object
     # scalar names that `where` functions use, one per component
     components: tuple
+    # header-derived arrays the expressions index; also marks the field as derived
+    extra: tuple = ()
     # the decoded value can exceed the default integer dtype, so the decoder checks it
     wide: bool = False
 
@@ -50,6 +53,12 @@ class Layout:
     fields: dict
     # header key holding the layout string, per ASDF data column name
     layout_keys: dict
+    # name -> function(flat header dict) -> array, for Field.extra
+    extras: dict = dc_field(default_factory=dict)
+
+    @property
+    def stored_fields(self):
+        return tuple(k for k, f in self.fields.items() if not f.extra)
 
     @property
     def components(self):
@@ -92,6 +101,14 @@ def _scalar(words, expr, dtype, name):
 _NT = '(w4 & 3)'
 # 21-bit positions centered at 2^20, 128 quanta per Mpc/h, packed z | y << 21 | x << 42
 _MAPPOS = 'np.float32(np.int64({}) - 1048576) * np.float32(0.0078125)'
+
+
+def _step_to_z(header):
+    # Indexed by timestep (14 bits). Pad so that any control word stays in bounds.
+    z = np.full(1 << 14, np.nan)
+    s2z = np.asarray(header['Step_to_Z'], dtype=np.float64)
+    z[: len(s2z)] = s2z
+    return z
 
 
 MAPNODE = Layout(
@@ -157,8 +174,16 @@ MAPNODE = Layout(
         'lc_label': _scalar(
             (4, 5), f'((w5 >> 24) & 0xFF) if {_NT} == 2 else 0', np.uint8, 'lc_label'
         ),
+        'redshift': Field(
+            (4,),
+            ('STEP_TO_Z[(w4 & 0xFFFF) >> 2]',),
+            FLOAT,
+            ('redshift',),
+            extra=('STEP_TO_Z',),
+        ),
     },
     layout_keys={'maplogs': 'MapLogLayout'},
+    extras={'STEP_TO_Z': _step_to_z},
 )
 
 # --------------------------------------------------------------------------------------

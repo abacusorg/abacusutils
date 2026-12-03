@@ -24,7 +24,7 @@ def _unpack_vect32(packed):
     return vel
 
 
-def maplog(data):
+def maplog(data, step_to_z=None):
     data = np.ascontiguousarray(data).view(np.uint32).reshape(-1, 6)
     r = {}
     control = data[:, 4] & 0xFFFF
@@ -65,6 +65,8 @@ def maplog(data):
     )
     r['rel_vel_healpix'] = ((data[:, 3] >> 24) * is_epoch).astype(np.uint8)
     r['lc_label'] = (((flex2 >> 24) & 0xFF) * (node_type == 2)).astype(np.uint8)
+    if step_to_z is not None:
+        r['redshift'] = np.asarray(step_to_z)[control >> 2].astype(np.float32)
     return r
 
 

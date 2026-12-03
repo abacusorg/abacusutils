@@ -82,7 +82,7 @@ def read_asdf(
         A list of columns to load. The default (``None``) is to load columns based on
         what's in the file. If the file contains positions and velocities, those will
         be loaded; if it contains PIDs, those will be loaded.
-        The special value ``'all'`` loads every field supported by this file's format.
+        The special value ``'all'`` loads every field stored by this file's format.
 
         For AbacusSummit formats (``rvint``, ``pack9``, ``pid``, ``packedpid``), the
         valid load keys are: ``'pos', 'vel', 'pid', 'lagr_pos', 'tagged', 'density',
@@ -98,7 +98,8 @@ def read_asdf(
         For Aurora ``maplogs``, the valid load keys are: ``'pos', 'vel',
         'mult', 'control', 'node_type', 'timestep', 'mult_sec', 'pid',
         'density', 'vel_disp', 'length', 'rel_vel', 'rel_vel_healpix',
-        'lc_label'``.
+        'lc_label'``, plus ``'redshift'``: the redshift at the start of each node's
+        timestep, from the header's ``Step_to_Z`` (not included in ``'all'``).
 
         ``rel_vel`` is a magnitude; ``rel_vel_healpix`` is the matching direction as
         an Nside=4 NEST HEALPix pixel index. The 192 unit vectors are available as
@@ -123,7 +124,7 @@ def read_asdf(
         Aurora formats only. Keep only the rows for which this function returns true.
         Its parameter names choose the fields it sees, with vector fields split into
         components: ``x, y, z`` (``pos``), ``vx, vy, vz`` (``vel``), and
-        ``pid_i, pid_j, pid_k`` (``pid``). It is
+        ``pid_i, pid_j, pid_k`` (``pid``); maplogs also offer ``redshift``. It is
         called once per row with scalar arguments, compiled by Numba, and applied to
         the packed data before anything is unpacked, so fields used only for the
         selection need not be in ``load``. For example::
@@ -257,7 +258,7 @@ def _read_aurora(
             )
 
     load = _resolve_columns(colname, load, kwargs)
-    fields = tuple(layout.fields) if load == 'all' else tuple(dict.fromkeys(load))
+    fields = layout.stored_fields if load == 'all' else tuple(dict.fromkeys(load))
     unknown = [f for f in fields if f not in layout.fields]
     if unknown:
         raise ValueError(

@@ -37,8 +37,8 @@ def test_read_all_fields_matches_reference(path):
     colname, want, _ = reference_columns(path)
     layout = BY_COLNAME[colname]
     t = read_asdf(path, load='all')
-    assert t.colnames == list(layout.fields)
-    for name in layout.fields:
+    assert t.colnames == list(layout.stored_fields)
+    for name in layout.stored_fields:
         assert_column(t[name], want[name], name)
 
 
@@ -51,6 +51,13 @@ def test_read_float16():
 def test_unknown_keywords_rejected():
     with pytest.raises(TypeError, match='wher'):
         read_asdf(MAPLOG, wher=lambda mult: mult > 0)
+
+
+def test_maplog_redshift_field():
+    _, want, header = reference_columns(MAPLOG)
+    t = read_asdf(MAPLOG, load=('timestep', 'redshift'))
+    assert_column(t['redshift'], want['redshift'], 'redshift')
+    assert 'redshift' not in read_asdf(MAPLOG, load='all').colnames
 
 
 def test_header_only_skips_the_data(monkeypatch):

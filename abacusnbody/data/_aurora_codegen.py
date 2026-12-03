@@ -111,10 +111,11 @@ class Decoder:
         flds = [layout.fields[f] for f in self.fields]
         exprs = [e for f in flds for e in f.exprs]
         self.luts = _names_in(LUTS, exprs)
+        self.extras = sorted({x for f in flds for x in f.extra})
         self.checked = [f for f in self.fields if layout.fields[f].wide]
         words = sorted({k for f in flds for k in f.words})
 
-        args = ['w', 'off'] + [f'o_{f}' for f in self.fields] + self.luts
+        args = ['w', 'off'] + [f'o_{f}' for f in self.fields] + self.luts + self.extras
         body = [f'    max_{f} = 0' for f in self.checked]
         body += ['    for i in range(w.shape[0]):']
         body += [f'        w{k} = np.int64(w[i, {k}])' for k in words]
@@ -144,8 +145,9 @@ class Decoder:
         self.source = source
         self.kernel = _load_kernel(source, f'decode_{layout.name}', 'decode')
 
-    def __call__(self, w, outs, off=0):
+    def __call__(self, w, outs, off=0, extras=None):
         args = [outs[f] for f in self.fields] + [LUTS[n] for n in self.luts]
+        args += [extras[n] for n in self.extras]
         maxes = self.kernel(w, off, *args)
         for f, m in zip(self.checked, maxes):
             info = np.iinfo(outs[f].dtype)
@@ -176,7 +178,7 @@ def compact_by_mask(w, mask, dst, n):
 
 
 _FILTER = """
-def kernel(w, dst, n, {lut_args}):
+def kernel(w, dst, n, {extra_args}):
     for i in range(w.shape[0]):
 {loads}
 {decodes}
@@ -218,9 +220,10 @@ class CompiledFilter:
         exprs = {n: layout.fields[comps[n][0]].exprs[comps[n][1]] for n in names}
         flds = {comps[n][0] for n in names}
         self.luts = _names_in(LUTS, list(exprs.values()))
+        self.extras = sorted({x for f in flds for x in layout.fields[f].extra})
         words = sorted({k for f in flds for k in layout.fields[f].words})
         src = _FILTER.format(
-            lut_args=', '.join(self.luts),
+            extra_args=', '.join(self.luts + self.extras),
             loads='\n'.join(f'        w{k} = np.int64(w[i, {k}])' for k in words),
             decodes='\n'.join(f'        {n} = {e}' for n, e in exprs.items()),
             args=', '.join(names),
@@ -232,14 +235,15 @@ class CompiledFilter:
         self.kernel = numba.njit(nogil=True, error_model='numpy')(ns['kernel'])
         # Compile now, so that a function Numba cannot handle is detected up front.
         empty = np.zeros((0, layout.nwords), np.uint32)
-        self.kernel(empty, empty.copy(), 0, *self._luts)
+        self.kernel(
+            empty, empty.copy(), 0, *self._args({x: np.zeros(1) for x in self.extras})
+        )
 
-    @property
-    def _luts(self):
-        return [LUTS[n] for n in self.luts]
+    def _args(self, extras):
+        return [LUTS[n] for n in self.luts] + [extras[n] for n in self.extras]
 
-    def __call__(self, w, dst, n):
-        return self.kernel(w, dst, n, *self._luts)
+    def __call__(self, w, dst, n, extras=None):
+        return self.kernel(w, dst, n, *self._args(extras))
 
 
 class NumpyFilter:
@@ -252,9 +256,10 @@ class NumpyFilter:
         used = {comps[n][0] for n in names}
         self.fields = [f for f in layout.fields if f in used]
         self.decode = decoder(layout, self.fields)
+        self.extras = self.decode.extras
         self.layout = layout
 
-    def __call__(self, w, dst, n):
+    def __call__(self, w, dst, n, extras=None):
         cols = {
             f: np.empty(
                 self.layout.field_shape(f, len(w)),
@@ -262,7 +267,7 @@ class NumpyFilter:
             )
             for f in self.fields
         }
-        self.decode(w, cols, 0)
+        self.decode(w, cols, 0, extras)
         args = []
         for name in self.names:
             f, c = self.comps[name]
