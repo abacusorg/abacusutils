@@ -12,9 +12,10 @@ in other modules (e.g. bitpacked); this interface mainly
 deals with the container formats and high-level logic of
 file names, Astropy tables, etc.
 
-Per-format unpacking is routed through a small registry
-(``_HANDLERS``) so adding a new format means writing one new
-unpack module and adding one entry here.
+Aurora formats (maplogs, subsamples, light cones) are read by the
+streaming reader in :mod:`.aurora._reader`, which unpacks chunk by
+chunk. Everything else goes through asdf, with per-format
+unpacking routed through a small registry (``_HANDLERS``).
 """
 
 # TODO: generator to iterate over files
@@ -26,11 +27,8 @@ from os.path import basename
 import numpy as np
 from astropy.table import Table
 
-from .aurora._layouts import HEALSTRUCT, MAPNODE, OUTPUT_PARTICLE
+from .aurora._layouts import BY_COLNAME
 from .bitpacked import unpack_pids, unpack_rvint
-from .aurora.healstruct import LAYOUT as _HEALSTRUCT_LAYOUT
-from .aurora.maplog import LAYOUT as _MAPLOG_LAYOUT
-from .aurora.output_particle import LAYOUT as _OUTPUT_PARTICLE_LAYOUT
 from .pack9 import unpack_pack9
 
 __all__ = ['read_asdf']
@@ -53,7 +51,15 @@ _DEFAULT_LOAD = {
 # anything for MAPs, and a caller who wants them will ask (or pass load='all').
 
 
-def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwargs):
+def read_asdf(
+    fn,
+    load=None,
+    colname=None,
+    dtype=np.float32,
+    verbose=True,
+    nthreads=None,
+    **kwargs,
+):
     """
     Read an Abacus ASDF file.  The result will be returned in an Astropy table.
 
@@ -103,6 +109,10 @@ def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwa
     verbose: bool, optional
         Print informational messages. Default: True
 
+    nthreads: int or None, optional
+        Aurora formats only. Threads for decompressing and unpacking. Default: the
+        number of CPUs available, up to 32.
+
     Returns
     -------
     table: astropy.Table
@@ -115,8 +125,60 @@ def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwa
         sections (Aurora), ``meta`` is a dict-of-dicts
         keyed by section name (e.g. ``'header_read'``,
         ``'header_write'``).
-    """
 
+    """
+    import os
+
+    from .aurora._reader import NotStreamable, read_file_info
+
+    info = None
+    if not isinstance(fn, (str, os.PathLike)):
+        why = 'Aurora files are read by path, not from file objects'
+    elif {'data_key', 'header_key'} & set(kwargs):
+        why = 'data_key and header_key do not apply to Aurora files'
+    else:
+        try:
+            info = read_file_info(fn)
+        except NotStreamable as e:
+            why = str(e)
+    if info is None:
+        return _read_asdf_file(fn, load, colname, dtype, verbose, dict(kwargs), why)
+    if colname is not None and colname != info.colname:
+        raise ValueError(f'{info.path} holds {info.colname!r}, not {colname!r}')
+    return _read_aurora(info, load, dtype, nthreads, kwargs)
+
+
+def _read_aurora(info, load, dtype, nthreads, kwargs):
+    from .aurora import _reader as _aurora_reader
+
+    layout, colname = info.layout, info.colname
+    key = layout.layout_keys[colname]
+    # Absent in files that predate the layout key; present-but-different is an error.
+    found = info.header.get(key)
+    if found is not None and found != layout.name:
+        raise ValueError(
+            f'{key} {found!r} in {info.path} does not match the only layout this '
+            f'reader supports ({layout.name!r})'
+        )
+
+    load = _resolve_columns(colname, load, kwargs)
+    fields = tuple(layout.fields) if load == 'all' else tuple(dict.fromkeys(load))
+    unknown = [f for f in fields if f not in layout.fields]
+    if unknown:
+        raise ValueError(
+            f'unknown fields {sorted(unknown)}; valid: {list(layout.fields)}'
+        )
+
+    cols, _ = _aurora_reader.read([info], fields, float_dtype=dtype, nthreads=nthreads)
+    table = Table(meta=info.meta)
+    for name in fields:
+        table.add_column(cols[name], name=name, copy=False)
+    return table
+
+
+def _read_asdf_file(fn, load, colname, dtype, verbose, kwargs, why):
+    """Read one file through asdf: AbacusSummit formats. Aurora data is an error that
+    reports ``why`` the streaming reader could not read the file."""
     import asdf
 
     try:
@@ -151,6 +213,12 @@ def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwa
                 raise ValueError(
                     f'Could not find any of {_colnames} in asdf file {fn}. Need to specify colname!'
                 )
+
+        if colname in BY_COLNAME:
+            raise ValueError(
+                f'cannot read {colname!r} data: {why}; asdf.open can still read the '
+                'raw records'
+            )
 
         # determine what fields to unpack
         load = _resolve_columns(colname, load, kwargs)
@@ -270,67 +338,11 @@ def _handle_pid(data, header, load, dtype, *, ppd=None, **_unused):
     return cols, len(data)
 
 
-_OUTPUT_PARTICLE_LAYOUT_KEYS = {
-    'lightcone_particle': 'LightconeParticleLayout',
-    'timeslice_subsample': 'TimesliceSubsampleLayout',
-}
-
-
-def _handle_output_particle(data, header, load, dtype, *, colname, **_unused):
-    from .aurora._reader import unpack
-
-    layout_key = _OUTPUT_PARTICLE_LAYOUT_KEYS[colname]
-    layout = header.get(layout_key)
-    if layout is not None and layout != _OUTPUT_PARTICLE_LAYOUT:
-        raise ValueError(
-            f'{layout_key} {layout!r} in file does not match the only '
-            f'layout this reader supports ({_OUTPUT_PARTICLE_LAYOUT!r})'
-        )
-    fields = None if load == 'all' else load
-    cols = unpack(OUTPUT_PARTICLE, data, fields, dtype)
-    return cols, len(data)
-
-
-def _handle_healstruct(data, header, load, dtype, **_unused):
-    from .aurora._reader import unpack
-
-    layout = header.get('HealStructLayout')
-    if layout is not None and layout != _HEALSTRUCT_LAYOUT:
-        raise ValueError(
-            f'HealStructLayout {layout!r} in file does not match the only '
-            f'layout this reader supports ({_HEALSTRUCT_LAYOUT!r})'
-        )
-    fields = None if load == 'all' else load
-    cols = unpack(HEALSTRUCT, data, fields)
-    return cols, len(data)
-
-
-def _handle_maplog(data, header, load, dtype, **_unused):
-    from .aurora._reader import unpack
-
-    # Files written before the multiplicity word was split (count in the low 24 bits,
-    # rel_vel_healpix in the top byte) carry no MapLogLayout key at all. Those predate
-    # the split, so an absent key is accepted; a present-but-different one is not.
-    layout = header.get('MapLogLayout')
-    if layout is not None and layout != _MAPLOG_LAYOUT:
-        raise ValueError(
-            f'MapLogLayout {layout!r} in file does not match the only '
-            f'layout this reader supports ({_MAPLOG_LAYOUT!r})'
-        )
-    fields = None if load == 'all' else load
-    cols = unpack(MAPNODE, data, fields, dtype)
-    return cols, len(data)
-
-
 _HANDLERS = {
     'rvint': _handle_rvint,
     'pack9': _handle_pack9,
     'pid': _handle_pid,
     'packedpid': _handle_pid,
-    'lightcone_particle': _handle_output_particle,
-    'timeslice_subsample': _handle_output_particle,
-    'lightcone_healpix': _handle_healstruct,
-    'maplogs': _handle_maplog,
 }
 
 
