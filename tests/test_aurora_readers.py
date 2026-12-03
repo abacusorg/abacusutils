@@ -18,7 +18,7 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from abacusnbody.data.aurora import _reader
+from abacusnbody.data import read_asdf
 from abacusnbody.data.aurora._layouts import MAPNODE, OUTPUT_PARTICLE
 from abacusnbody.data.aurora._healpix_nside4 import NPIX, NSIDE, rel_vel_healpix_lookup
 from abacusnbody.data.aurora.maplog import (
@@ -27,7 +27,7 @@ from abacusnbody.data.aurora.maplog import (
     NODE_MERGER,
     NODE_TIMESLICE,
 )
-from aurora_common import decode
+from aurora_common import MAPLOG, SUBSAMPLE, decode
 
 # ---------------------------------------------------------------------------
 # Row builders. These mirror output_particle::_pack and MapNode::pack_base.
@@ -298,9 +298,8 @@ def test_output_particle_field_selection():
 
 
 def test_output_particle_rejects_unknown_field():
-    data = np.array([_output_particle_row(pid=(0, 0, 0))])
     with pytest.raises(ValueError, match='unknown fields'):
-        _reader.unpack(OUTPUT_PARTICLE, data, fields=('vel_rel_healpix',))
+        read_asdf(SUBSAMPLE, load=('vel_rel_healpix',))
 
 
 def test_output_particle_direction_reconstruction():
@@ -407,9 +406,8 @@ def test_maplog_all_modalities_together():
 def test_maplog_rejects_old_field_name():
     """`vel_rel` was renamed to `rel_vel` to match output_particle. Fail loudly
     rather than silently returning nothing for it."""
-    data = np.array([_mapnode_row(NODE_TIMESLICE)])
     with pytest.raises(ValueError, match='unknown fields'):
-        _reader.unpack(MAPNODE, data, fields=('vel_rel',))
+        read_asdf(MAPLOG, load=('vel_rel',))
 
 
 def test_maplog_healpix_indices_are_in_range():

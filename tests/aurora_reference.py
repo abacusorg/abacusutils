@@ -105,3 +105,11 @@ def healstruct(data):
         'healstruct': packed.copy(),
         'voxel_id': packed >> 19,
     }
+
+
+BY_COLNAME = {
+    'maplogs': maplog,
+    'timeslice_subsample': output_particle,
+    'lightcone_particle': output_particle,
+    'lightcone_healpix': healstruct,
+}

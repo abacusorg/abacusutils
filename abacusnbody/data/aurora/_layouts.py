@@ -46,6 +46,8 @@ class Layout:
     name: str
     nwords: int
     fields: dict
+    # header key holding the layout string, per ASDF data column name
+    layout_keys: dict
 
     def field_shape(self, name, n):
         return (
@@ -134,6 +136,7 @@ MAPNODE = Layout(
             (4, 5), f'((w5 >> 24) & 0xFF) if {_NT} == 2 else 0', np.uint8
         ),
     },
+    layout_keys={'maplogs': 'MapLogLayout'},
 )
 
 # --------------------------------------------------------------------------------------
@@ -171,6 +174,10 @@ OUTPUT_PARTICLE = Layout(
         ),
         'rel_vel_healpix': _scalar((5,), f'(w5 & 0xFF) if {_MAP} else 0', np.uint8),
     },
+    layout_keys={
+        'lightcone_particle': 'LightconeParticleLayout',
+        'timeslice_subsample': 'TimesliceSubsampleLayout',
+    },
 )
 
 # --------------------------------------------------------------------------------------
@@ -188,4 +195,9 @@ HEALSTRUCT = Layout(
         'healstruct': Field((0, 1), ('(w1 << 32) | w0',), np.uint64),
         'voxel_id': _scalar((0, 1), '(w1 << 13) | (w0 >> 19)', np.uint64),
     },
+    layout_keys={'lightcone_healpix': 'HealStructLayout'},
 )
+
+LAYOUTS = (MAPNODE, OUTPUT_PARTICLE, HEALSTRUCT)
+# ASDF data column name -> layout
+BY_COLNAME = {col: lay for lay in LAYOUTS for col in lay.layout_keys}
