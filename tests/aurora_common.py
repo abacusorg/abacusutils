@@ -45,6 +45,8 @@ def raw_and_header(path):
 
 def reference_columns(path):
     colname, raw, header = raw_and_header(path)
+    if colname == 'maplogs':
+        return colname, ref.maplog(raw, header['Step_to_Z']), header
     return colname, ref.BY_COLNAME[colname](raw), header
 
 
@@ -58,7 +60,7 @@ def assert_column(got, want, name=''):
 def decode(layout, records, fields=None, float_dtype=np.float32):
     """Decode ``(N, nwords)`` records with the generated kernel for ``fields``."""
     w = np.ascontiguousarray(records).view(np.uint32).reshape(-1, layout.nwords)
-    fields = list(layout.fields) if fields is None else fields
+    fields = layout.stored_fields if fields is None else fields
     out = {
         f: np.empty(layout.field_shape(f, len(w)), layout.field_dtype(f, float_dtype))
         for f in fields

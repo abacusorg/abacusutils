@@ -349,6 +349,15 @@ def _run_all(executor, fn, n, cancel):
     return [f.result() for f in futures]
 
 
+def _header_arrays(layout, names, info, float_dtype):
+    try:
+        return {name: layout.extras[name](info.header, float_dtype) for name in names}
+    except KeyError as e:
+        raise ValueError(
+            f'{info.path}: the header lacks {e}, which the requested fields need'
+        ) from None
+
+
 # Past 32 workers, throughput grew little on a 48-core Genoa socket (1.2x at 48, none
 # beyond), and each worker holds ~30 MiB of chunk buffers.
 _MAX_DEFAULT_THREADS = 32
@@ -371,9 +380,11 @@ def read(
         return {}, [0] * len(infos)
     layout = infos[0].layout
     nthreads = nthreads or default_nthreads()
-    decode = codegen.decoder(layout, [f for f in layout.fields if f in fields])
-    filt = codegen.compile_where(layout, where) if where is not None else None
     kernel_float = float_dtype if _writable(float_dtype) else np.float32
+    decode = codegen.decoder(layout, [f for f in layout.fields if f in fields])
+    filt = None if where is None else codegen.compile_where(layout, where, kernel_float)
+    needed = set(decode.extras) | set(filt.extras if filt is not None else ())
+    extras = [_header_arrays(layout, needed, info, kernel_float) for info in infos]
 
     nfiles = min(nthreads_io or nthreads, len(infos))
     # per file: the read-ahead, plus the chunks this file's share of the workers holds
@@ -395,7 +406,7 @@ def read(
 
             def scan_decode(k):
                 def task(words, row):
-                    decode(words, outs, int(offsets[k]) + row)
+                    decode(words, outs, int(offsets[k]) + row, extras[k])
 
                 _scan(infos[k], pool, task, nbufs, scratch, cancel)
 
@@ -405,7 +416,7 @@ def read(
             def scan_filter(k):
                 def task(words, row):
                     dst = np.empty_like(words)
-                    n = filt(words, dst, 0)
+                    n = filt(words, dst, 0, extras[k])
                     # keep a mostly-empty buffer alive only if the copy would cost more
                     return dst[:n].copy() if n < len(words) // 2 else dst[:n]
 
@@ -419,7 +430,7 @@ def read(
                 for i in range(len(ps)):
                     n = len(ps[i])
                     if n:
-                        futures.append(pool.submit(decode, ps[i], outs, off))
+                        futures.append(pool.submit(decode, ps[i], outs, off, extras[k]))
                         off += n
                     # the task now holds the only reference, so each piece is freed once
                     # decoded rather than when the read returns

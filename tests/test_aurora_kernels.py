@@ -57,9 +57,9 @@ def test_maplog_mult_sec_overflow():
 def test_layout_tables_cover_reference_fields():
     """Every field the reference decodes has a table entry, and vice versa."""
     w6 = random_records(6, 10, seed=0)
-    assert set(MAPNODE.fields) == set(ref.maplog(w6))
-    assert set(OUTPUT_PARTICLE.fields) == set(ref.output_particle(w6))
-    assert set(HEALSTRUCT.fields) == set(ref.healstruct(w6[:, :2].copy()))
+    assert set(MAPNODE.stored_fields) == set(ref.maplog(w6))
+    assert set(OUTPUT_PARTICLE.stored_fields) == set(ref.output_particle(w6))
+    assert set(HEALSTRUCT.stored_fields) == set(ref.healstruct(w6[:, :2].copy()))
 
 
 def test_decoders_are_compiled_once(monkeypatch):

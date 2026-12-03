@@ -25,7 +25,7 @@ from aurora_common import (
 )
 
 
-def predicate_args(layout, pred, cols, header):
+def predicate_args(layout, pred, cols):
     """The arguments `pred` would receive, as reference arrays, one entry per record."""
     args = {}
     for name in inspect.signature(pred).parameters:
@@ -50,6 +50,10 @@ WHERE_CASES = [
         ),
     ),
     (MAPLOG, lambda x, y, z: (x - _CX) ** 2 + (y - _CY) ** 2 + (z - _CZ) ** 2 < _R2),
+    (
+        MAPLOG,
+        lambda redshift, node_type: (redshift < 0.2) & (node_type != NODE_FORMATION),
+    ),
     (MAPLOG, lambda pid_i, node_type: (node_type == NODE_FORMATION) & (pid_i > 10)),
     (MAPLOG, lambda mult_sec: mult_sec > 0),
     (SUBSAMPLE, lambda is_map, mult: is_map & (mult >= 50)),
@@ -68,15 +72,15 @@ WHERE_CASES = [
     'path, pred', WHERE_CASES, ids=lambda x: getattr(x, 'name', None)
 )
 def test_where_matches_reference(path, pred):
-    colname, want, header = reference_columns(path)
+    colname, want, _ = reference_columns(path)
     layout = BY_COLNAME[colname]
-    mask = np.asarray(pred(**predicate_args(layout, pred, want, header)))
+    mask = np.asarray(pred(**predicate_args(layout, pred, want)))
     assert 0 < mask.sum() < len(mask), 'pick a predicate that keeps some rows, not all'
     with warnings.catch_warnings():
         warnings.simplefilter('error')  # these must take the compiled path
         t = read_asdf(path, load='all', where=pred)
     assert len(t) == mask.sum()
-    for name in layout.fields:
+    for name in layout.stored_fields:
         assert_column(t[name], want[name][mask], name)
 
 
@@ -182,6 +186,45 @@ def test_where_falls_back_to_numpy():
     assert len(got) == len(want) > 0
     for name in ('pos', 'mult'):
         assert_column(got[name], np.asarray(want[name]), name)
+
+
+def _py_eq(a, b):
+    return a == b
+
+
+@pytest.mark.parametrize('dtype', [np.float32, np.float64])
+@pytest.mark.parametrize('compiled', [True, False], ids=['numba', 'numpy'])
+def test_where_redshift_has_the_column_precision(dtype, compiled):
+    # a value taken from the loaded column selects exactly the rows that hold it
+    z = np.asarray(read_asdf(MAPLOG, load=('redshift',), dtype=dtype)['redshift'])
+    zcut = np.sort(z)[len(z) // 2]
+    if compiled:
+        pred = lambda redshift: redshift == zcut  # noqa: E731
+    else:
+        pred = lambda redshift: _py_eq(redshift, zcut)  # noqa: E731
+    with warnings.catch_warnings():
+        warnings.simplefilter('error' if compiled else 'ignore')
+        got = read_asdf(MAPLOG, load=('redshift',), where=pred, dtype=dtype)
+    assert 0 < len(got) == (z == zcut).sum()
+
+
+def test_where_compares_float32_with_python_floats_in_float64():
+    # the difference from NumPy that the `where` docstring describes, and its remedy
+    _, want, header = reference_columns(MAPLOG)
+    z = want['redshift']
+    s2z = np.asarray(header['Step_to_Z'], np.float64)
+    # a step redshift that float32 rounds up, so `> c` depends on the precision
+    c = next(float(v) for v in s2z[np.unique(want['timestep'])] if np.float32(v) > v)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        wide = read_asdf(
+            MAPLOG, load=('redshift',), where=lambda redshift: redshift > c
+        )
+        narrow = read_asdf(
+            MAPLOG, load=('redshift',), where=lambda redshift: redshift > np.float32(c)
+        )
+    assert len(wide) == (z.astype(np.float64) > c).sum()
+    assert len(narrow) == (z > c).sum() < len(wide)
 
 
 class _Callable:
