@@ -1,74 +1,16 @@
 """
-Internal: low-level decoders for Aurora bit-packed encodings.
+Internal: decoders for the 8-bit float encodings in Aurora formats.
 
-These helpers decode small bit-packed scalar/vector types that recur across
-Aurora formats:
-
-- ``_unpack_vect32``: 32-bit vector encoding (sign + 5-bit common exponent +
-  three 8-bit mantissas) used for velocity in ``output_particle`` MAPs and in
-  ``MapNode``.
 - ``_unpack_ufloat8_44``: 8-bit unsigned float with 4-bit exponent, 4-bit
   mantissa. Used for density-like fields.
 - ``_unpack_ufloat8_35``: 8-bit unsigned float with 3-bit exponent, 5-bit
   mantissa. Used for velocity-dispersion-like fields.
 
-It also provides :func:`_check_int_range`, the overflow guard used when a
-math-able integer field is promoted to a narrower signed dtype on the reader
-side (see the per-module unpackers).
-
-This module is private. Callers should be other modules within
-:mod:`abacusnbody.data` (currently :mod:`output_particle`, :mod:`maplog`, and
-:mod:`healstruct`).
+:mod:`._layouts` evaluates these on all 256 byte values to build the
+lookup tables that the generated kernels index.
 """
 
 import numpy as np
-
-
-def _check_int_range(values, dtype, *, field):
-    """Raise :class:`OverflowError` if any element of ``values`` falls outside
-    the range representable by ``dtype``.
-
-    Comparison is done in ``values``' own (wider, unsigned) domain, so it is
-    well-defined and catches the silent wraparound that NEP 50 (NumPy >= 2.0)
-    would otherwise allow when assigning an out-of-range value into a
-    narrower/signed integer array. Used by the Aurora unpackers when promoting
-    a full-width ``uint32`` field (e.g. a multiplicity) to ``int32``.
-    """
-    if values.size == 0:
-        return
-    info = np.iinfo(dtype)
-    vmax = int(values.max())
-    vmin = int(values.min())
-    if vmax > info.max or vmin < info.min:
-        raise OverflowError(
-            f'{field}: values [{vmin}, {vmax}] do not fit '
-            f'{np.dtype(dtype).name} range [{info.min}, {info.max}]'
-        )
-
-
-def _unpack_vect32(packed):
-    """
-    Decode the vect32 velocity encoding: one uint32 → three signed floats.
-
-    Byte layout (little-endian within the uint32):
-      byte 0: sign bits (bit 7=vx, bit 6=vy, bit 5=vz) and 5-bit exponent (low 5 bits)
-      bytes 1, 2, 3: 8-bit mantissas for vx, vy, vz
-
-    Exponent == 31 indicates overflow → NaN.
-    """
-    packed = np.ascontiguousarray(packed)
-    N = packed.shape[0]
-    b = packed.view(np.uint8).reshape(N, 4)
-    signs = b[:, 0:1] >> np.array([7, 6, 5], dtype=np.uint8)
-    signs = (signs & 1).astype(np.float32) * np.float32(-2.0) + np.float32(1.0)
-    exponent = b[:, 0] & 0x1F
-    overflow = exponent == 31
-    mantissas = b[:, 1:4].astype(np.float32)
-    # cap exponent to avoid int32 overflow in 2**shift; overflowed rows are masked to NaN below
-    shift = np.minimum(exponent, 23)[:, np.newaxis]
-    vel = (signs * mantissas * (2.0**shift)).astype(np.float32)
-    vel[overflow] = np.nan
-    return vel
 
 
 def _unpack_ufloat8_44(values):
