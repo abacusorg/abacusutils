@@ -1,22 +1,31 @@
 """
-Internal: dynamic Numba kernel generation. Fills in a string template to decode Aurora
-data types, then compiles it as Numba. Uses the field tables in :mod:`._layouts`.
+Internal: dynamic Numba kernel generation. Fills in a string template to filter or
+decode Aurora data types, then compiles it as Numba. Uses the field tables in
+:mod:`._layouts`.
 
-A **decoder** is generated per (layout, requested fields): one pass over the records,
-writing every requested field. It is compiled on first use in each process and kept for
-reuse.
+Two kinds of kernel are generated:
 
-Kernels are serial and release the GIL; callers parallelize over chunks.
+- A **decoder** per (layout, requested fields): one pass over the records, writing every
+  requested field. It is compiled on first use in each process and kept for reuse.
+- A **filter** per ``where`` function: the function's parameter names select fields;
+  the kernel decodes only those fields for each record, calls the function, and copies
+  the passing records. If Numba cannot compile the function, :func:`compile_where`
+  returns a filter that evaluates it on decoded NumPy arrays instead.
+
+All kernels are serial and release the GIL; callers parallelize over chunks.
 """
 
+import inspect
 import re
 import threading
+import warnings
 
+import numba
 import numpy as np
 
 from ._layouts import LUTS
 
-__all__ = ['decoder']
+__all__ = ['decoder', 'compile_where', 'compact_by_mask']
 
 _lock = threading.Lock()
 _decoders = {}
@@ -88,3 +97,134 @@ def decoder(layout, fields):
         if key not in _decoders:
             _decoders[key] = Decoder(layout, fields)
         return _decoders[key]
+
+
+@numba.njit(nogil=True)
+def compact_by_mask(w, mask, dst, n):
+    """Append the records of ``w`` where ``mask`` is true to ``dst[n:]``; return the new n."""
+    for i in range(w.shape[0]):
+        if mask[i]:
+            for k in range(w.shape[1]):
+                dst[n, k] = w[i, k]
+            n += 1
+    return n
+
+
+_FILTER = """
+def kernel(w, dst, n, {lut_args}):
+    for i in range(w.shape[0]):
+{loads}
+{decodes}
+        if pred({args}):
+            for k in range({nwords}):
+                dst[n, k] = w[i, k]
+            n += 1
+    return n
+"""
+
+
+def _parameters(layout, pred):
+    try:
+        params = inspect.signature(pred).parameters
+    except (TypeError, ValueError) as e:
+        raise TypeError('`where` must be a function of field names') from e
+    names = list(params)
+    bad = [
+        p
+        for p in params.values()
+        if p.kind not in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+    if bad or not names:
+        raise TypeError(
+            '`where` must take one or more field names as plain positional parameters'
+        )
+    comps = layout.components
+    unknown = [n for n in names if n not in comps]
+    if unknown:
+        raise ValueError(f'unknown fields {unknown} in `where`; valid: {sorted(comps)}')
+    return names, comps
+
+
+class CompiledFilter:
+    """Copy the records of ``w`` that pass the predicate to ``dst[n:]``; return the new n."""
+
+    def __init__(self, layout, pred, names, comps):
+        self.layout = layout
+        exprs = {n: layout.fields[comps[n][0]].exprs[comps[n][1]] for n in names}
+        flds = {comps[n][0] for n in names}
+        self.luts = _names_in(LUTS, list(exprs.values()))
+        words = sorted({k for f in flds for k in layout.fields[f].words})
+        src = _FILTER.format(
+            lut_args=', '.join(self.luts),
+            loads='\n'.join(f'        w{k} = np.int64(w[i, {k}])' for k in words),
+            decodes='\n'.join(f'        {n} = {e}' for n, e in exprs.items()),
+            args=', '.join(names),
+            nwords=layout.nwords,
+        )
+        # error_model='numpy': x / 0 gives inf or nan, as in NumPy, rather than raising
+        ns = {'np': np, 'pred': numba.njit(inline='always', error_model='numpy')(pred)}
+        exec(compile(src, '<where>', 'exec'), ns)
+        self.kernel = numba.njit(nogil=True, error_model='numpy')(ns['kernel'])
+        # Compile now, so that a function Numba cannot handle is detected up front.
+        empty = np.zeros((0, layout.nwords), np.uint32)
+        self.kernel(empty, empty.copy(), 0, *self._luts)
+
+    @property
+    def _luts(self):
+        return [LUTS[n] for n in self.luts]
+
+    def __call__(self, w, dst, n):
+        return self.kernel(w, dst, n, *self._luts)
+
+
+class NumpyFilter:
+    """The fallback: decode the predicate's fields as arrays and call it on them."""
+
+    def __init__(self, layout, pred, names, comps):
+        self.pred = pred
+        self.names = names
+        self.comps = comps
+        used = {comps[n][0] for n in names}
+        self.fields = [f for f in layout.fields if f in used]
+        self.decode = decoder(layout, self.fields)
+        self.layout = layout
+
+    def __call__(self, w, dst, n):
+        cols = {
+            f: np.empty(
+                self.layout.field_shape(f, len(w)),
+                self.layout.field_dtype(f, np.float32),
+            )
+            for f in self.fields
+        }
+        self.decode(w, cols, 0)
+        args = []
+        for name in self.names:
+            f, c = self.comps[name]
+            args.append(cols[f] if cols[f].ndim == 1 else cols[f][:, c])
+        mask = np.asarray(self.pred(*args))
+        if mask.shape != (len(w),):
+            raise ValueError(
+                f'`where` returned shape {mask.shape} for {len(w)} records; it must return '
+                'one boolean per record'
+            )
+        return compact_by_mask(w, mask.astype(np.bool_, copy=False), dst, n)
+
+
+def compile_where(layout, pred):
+    """A filter for ``pred``: compiled by Numba if possible, NumPy otherwise."""
+    pred = getattr(
+        pred, 'py_func', pred
+    )  # a function already decorated with numba.njit
+    names, comps = _parameters(layout, pred)
+    try:
+        return CompiledFilter(layout, pred, names, comps)
+    except (numba.core.errors.NumbaError, TypeError) as e:
+        first = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+        warnings.warn(
+            f'Numba could not compile `where` ({first}); evaluating it on NumPy arrays '
+            'instead, which is slower. Use only arithmetic, comparisons, and & | ~ on the '
+            'field arguments to get the compiled version.',
+            stacklevel=3,
+        )
+        return NumpyFilter(layout, pred, names, comps)
