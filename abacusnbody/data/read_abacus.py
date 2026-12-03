@@ -12,10 +12,12 @@ in other modules (e.g. bitpacked); this interface mainly
 deals with the container formats and high-level logic of
 file names, Astropy tables, etc.
 
-Aurora formats (maplogs, subsamples, light cones) are read by the
-streaming reader in :mod:`.aurora._reader`, which filters and unpacks
-chunk by chunk. Everything else goes through asdf, with per-format
-unpacking routed through a small registry (``_HANDLERS``).
+Aurora formats (maplogs, subsamples, light cones) have their own
+readers in :mod:`abacusnbody.data.aurora`, and :func:`read_asdf` reads
+them too. Both use the streaming reader in
+:mod:`.aurora._reader`, which filters and unpacks chunk by chunk.
+Everything else goes through asdf, with per-format unpacking routed
+through a small registry (``_HANDLERS``).
 """
 
 # TODO: generator to iterate over files
@@ -26,7 +28,7 @@ from os.path import basename
 import numpy as np
 from astropy.table import Table
 
-from .aurora._layouts import BY_COLNAME
+from .aurora._layouts import BY_COLNAME, DEFAULT_LOAD as _AURORA_DEFAULT_LOAD
 from .bitpacked import unpack_pids, unpack_rvint
 from .pack9 import unpack_pack9
 
@@ -44,13 +46,8 @@ _DEFAULT_LOAD = {
     'pack9': ('pos', 'vel'),
     'pid': ('pid',),
     'packedpid': ('pid',),
-    'lightcone_particle': ('pos', 'vel', 'is_map', 'mult'),
-    'timeslice_subsample': ('pos', 'vel', 'is_map', 'mult'),
-    'lightcone_healpix': ('pixel', 'count'),
-    'maplogs': ('pos', 'vel', 'mult', 'control'),
+    **_AURORA_DEFAULT_LOAD,
 }
-# Note: rel_vel / rel_vel_healpix are not in the defaults above. They only mean
-# anything for MAPs, and a caller who wants them will ask (or pass load='all').
 
 
 def read_asdf(
@@ -66,6 +63,10 @@ def read_asdf(
 ):
     """
     Read one or more Abacus ASDF files.  The result will be returned in an Astropy table.
+
+    For the AbacusAurora products, :mod:`abacusnbody.data.aurora` has a reader for
+    each, which is the recommended way to read them. ``read_asdf`` reads Aurora files
+    too, with the same ``load``, ``where``, ``nthreads`` and ``nthreads_io``.
 
     Parameters
     ----------
@@ -88,27 +89,12 @@ def read_asdf(
         valid load keys are: ``'pos', 'vel', 'pid', 'lagr_pos', 'tagged', 'density',
         'lagr_idx', 'aux'``.
 
-        For Aurora ``output_particle`` / ``lightcone_particle``, the valid load keys
-        are: ``'pos', 'vel', 'pid', 'density', 'vel_disp', 'is_map', 'mult',
-        'rel_vel', 'rel_vel_healpix'``.
-
-        For Aurora ``lightcone_healpix``, the valid load keys are:
-        ``'pixel', 'dist_bin', 'count', 'healstruct', 'voxel_id'``.
-
-        For Aurora ``maplogs``, the valid load keys are: ``'pos', 'vel',
-        'mult', 'control', 'node_type', 'timestep', 'mult_sec', 'pid',
-        'density', 'vel_disp', 'length', 'rel_vel', 'rel_vel_healpix',
-        'lc_label'``, plus ``'redshift'``: the redshift at the start of each node's
-        timestep, from the header's ``Step_to_Z`` (not included in ``'all'``).
-
-        ``rel_vel`` is a magnitude; ``rel_vel_healpix`` is the matching direction as
-        an Nside=4 NEST HEALPix pixel index. The 192 unit vectors are available as
-        ``table.meta['rel_vel_healpix_lookup']`` (written into the file header) or as
-        ``abacusnbody.data.aurora.output_particle.rel_vel_healpix_lookup``.
+        For Aurora formats, the fields are listed with each reader in
+        :mod:`abacusnbody.data.aurora`.
 
     colname: str or None, optional
         The internal column name in the ASDF file to load.  Probably one of ``'rvint'``,
-        ``'packedpid'``, ``'pid'``, ``'pack9'``, ``'output_particle'``,
+        ``'packedpid'``, ``'pid'``, ``'pack9'``, ``'timeslice_subsample'``,
         ``'lightcone_particle'``, ``'lightcone_healpix'``, or ``'maplogs'``.
         In most cases, the name can be automatically detected, which is the default
         behavior (``None``).
@@ -121,35 +107,8 @@ def read_asdf(
         Print informational messages. Default: True
 
     where: callable or None, optional
-        Aurora formats only. Keep only the rows for which this function returns true.
-        Its parameter names choose the fields it sees, with vector fields split into
-        components: ``x, y, z`` (``pos``), ``vx, vy, vz`` (``vel``), and
-        ``pid_i, pid_j, pid_k`` (``pid``); maplogs also offer ``redshift``. It is
-        called once per row with scalar arguments, compiled by Numba, and applied to
-        the packed data before anything is unpacked, so fields used only for the
-        selection need not be in ``load``. For example::
-
-            from abacusnbody.data.aurora.maplog import NODE_TIMESLICE
-
-            where = lambda node_type, timestep, mult: (
-                (node_type == NODE_TIMESLICE) & (timestep == 800) & (mult >= 200)
-            )
-
-        Use ``&``, ``|``, ``~``, comparisons, and arithmetic (division by zero gives
-        inf or nan, as in NumPy); variables it refers to are frozen when it is
-        compiled, and helper functions it calls must be decorated with
-        ``numba.njit``. If Numba cannot compile it, a warning is issued and it is
-        evaluated on NumPy arrays instead, which is slower. HEALPix files offer
-        ``pixel``, ``dist_bin``, ``count`` and ``voxel_id``, but not ``healstruct``.
-
-        Numba mixes float types differently from NumPy. It compares a float32 field
-        with a Python float such as ``0.3`` in float64, whereas NumPy rounds ``0.3``
-        to float32 to compare it with a float32 column. So a row whose value is
-        exactly ``np.float32(0.3)``, such as every node of a step starting at
-        redshift 0.3, passes ``redshift > 0.3`` in ``where`` but fails
-        ``t['redshift'] > 0.3`` on the loaded table. With float32 ``dtype``, write
-        ``redshift > np.float32(0.3)`` in ``where`` to get NumPy's result. The NumPy
-        fallback follows NumPy's rules.
+        Aurora formats only. Keep only the rows for which this function of field names
+        returns true; see :mod:`abacusnbody.data.aurora`.
 
     nthreads: int or None, optional
         Aurora formats only. Threads for decompressing, filtering and unpacking.
@@ -179,7 +138,7 @@ def read_asdf(
         ``file_offsets[i + 1]`` of the table come from file ``i``, where
         ``file_offsets = meta['file_offsets']``.
     """
-    from .aurora import _reader as _aurora_reader
+    from .aurora import _dispatch, _reader as _aurora_reader
 
     unknown = sorted(set(kwargs) - _EXTRA_KWARGS)
     if unknown:
@@ -191,10 +150,11 @@ def read_asdf(
     # explicit asdf-level keys ask for the generic asdf path
     infos, why = None, 'data_key and header_key do not apply to Aurora files'
     if not ({'data_key', 'header_key'} & set(kwargs)):
-        infos, why = _aurora_file_infos(paths, colname, nthreads_io or nthreads)
+        infos, why = _dispatch.file_infos(paths, colname, nthreads_io or nthreads)
     if infos is not None:
-        return _read_aurora(
-            paths, infos, multi, load, dtype, where, nthreads, nthreads_io, kwargs
+        load = _resolve_columns(infos[0].colname, load, kwargs)
+        return _dispatch.read(
+            paths, infos, multi, load, dtype, where, nthreads, nthreads_io
         )
 
     if where is not None:
@@ -219,78 +179,6 @@ def read_asdf(
     table.meta = _aurora_reader.stack_headers(metas)
     table.meta['files'] = list(paths)
     table.meta['file_offsets'] = np.concatenate([[0], np.cumsum(rows)]).astype(np.int64)
-    return table
-
-
-def _aurora_file_infos(paths, colname, nthreads):
-    """Stream metadata for each file and None, or None and why the files cannot be
-    streamed."""
-    import os
-
-    from .aurora._reader import NotStreamable, read_file_info, read_file_infos
-
-    if not all(isinstance(p, (str, os.PathLike)) for p in paths):
-        return None, 'Aurora files are read by path, not from file objects'
-    try:
-        first = read_file_info(paths[0])
-    except NotStreamable as e:
-        return None, str(e)
-    try:
-        infos = [first] + read_file_infos(paths[1:], nthreads) if paths[1:] else [first]
-    except NotStreamable as e:
-        raise ValueError(f'{e}; it has a different format than {paths[0]}') from e
-    for info in infos:
-        if info.colname != first.colname:
-            raise ValueError(
-                f'files hold different data columns: {info.path} has {info.colname!r}, '
-                f'{first.path} has {first.colname!r}'
-            )
-    if colname is not None and colname != first.colname:
-        raise ValueError(f'{first.path} holds {first.colname!r}, not {colname!r}')
-    return infos, None
-
-
-def _read_aurora(
-    paths, infos, multi, load, dtype, where, nthreads, nthreads_io, kwargs
-):
-    from .aurora import _reader as _aurora_reader
-
-    layout, colname = infos[0].layout, infos[0].colname
-    key = layout.layout_keys[colname]
-    for info in infos:
-        # Absent in files that predate the layout key; present-but-different is an error.
-        found = info.header.get(key)
-        if found is not None and found != layout.name:
-            raise ValueError(
-                f'{key} {found!r} in {info.path} does not match the only layout this '
-                f'reader supports ({layout.name!r})'
-            )
-
-    load = _resolve_columns(colname, load, kwargs)
-    fields = layout.stored_fields if load == 'all' else tuple(dict.fromkeys(load))
-    unknown = [f for f in fields if f not in layout.fields]
-    if unknown:
-        raise ValueError(
-            f'unknown fields {sorted(unknown)}; valid: {list(layout.fields)}'
-        )
-
-    cols, rows = _aurora_reader.read(
-        infos,
-        fields,
-        where=where,
-        float_dtype=dtype,
-        nthreads=nthreads,
-        nthreads_io=nthreads_io,
-    )
-    if multi:
-        meta = _aurora_reader.stack_headers([info.meta for info in infos])
-        meta['files'] = list(paths)
-        meta['file_offsets'] = np.concatenate([[0], np.cumsum(rows)]).astype(np.int64)
-    else:
-        meta = infos[0].meta
-    table = Table(meta=meta)
-    for name in fields:
-        table.add_column(cols[name], name=name, copy=False)
     return table
 
 
@@ -331,6 +219,11 @@ def _read_asdf_file(fn, load, colname, dtype, verbose, kwargs, why):
                 raise ValueError(
                     f'Could not find any of {_colnames} in asdf file {fn}. Need to specify colname!'
                 )
+        elif colname not in af.tree[data_key]:
+            held = [cn for cn in _DEFAULT_LOAD if cn in af.tree[data_key]]
+            if held:
+                raise ValueError(f'{fn} holds {held[0]!r}, not {colname!r}')
+            raise ValueError(f'{fn} has no {colname!r} data column')
 
         if colname in BY_COLNAME:
             raise ValueError(

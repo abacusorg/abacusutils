@@ -33,7 +33,7 @@ The C++ source-of-truth is ``maplog.cc`` / ``vect32.cc`` in the Abacus
 codebase. The reference Python unpacker is
 ``scripts/aurora/dje-maplogs.py``.
 
-Read MAP logs with :func:`abacusnbody.data.read_abacus.read_asdf`.
+Read MAP logs with :func:`~abacusnbody.data.aurora.read_maplogs`.
 """
 
 from ._layouts import MAPNODE

@@ -17,7 +17,8 @@ This module also exposes the bit-layout constants (``PIXEL_BITS``,
 ``PIXEL_SHIFT``, ``PIXEL_MASK``, etc.) so callers who want to do their own bit
 manipulation can do so without redefining magic numbers.
 
-Read these files with :func:`abacusnbody.data.read_abacus.read_asdf`.
+Read these files with
+:func:`~abacusnbody.data.aurora.read_lightcone_healpix`.
 """
 
 from ._layouts import HEALSTRUCT
