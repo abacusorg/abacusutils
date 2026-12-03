@@ -4,7 +4,7 @@ The Aurora ``output_particle`` format.
 The ``output_particle`` format is part of the **Aurora** simulation data model
 (distinct from AbacusSummit's ``rvint``/``pack9``/``pid`` formats handled by
 :mod:`abacusnbody.data.bitpacked` and :mod:`abacusnbody.data.pack9`). The same
-binary layout is stored under the ASDF data column name ``output_particle`` for
+binary layout is stored under the ASDF data column name ``timeslice_subsample`` for
 timeslice outputs and ``lightcone_particle`` for lightcone outputs.
 
 Each row of the on-disk array is 6 ``uint32`` words (24 bytes) encoding **nine
@@ -34,7 +34,8 @@ The same 192x3 table is written into every Abacus ASDF header as the
 ``rel_vel_healpix_lookup`` ndarray, so files are self-describing; the module-level
 copy here just saves opening one.
 
-Read these files with :func:`abacusnbody.data.read_abacus.read_asdf`.
+Read these files with :func:`~abacusnbody.data.aurora.read_subsamples` or
+:func:`~abacusnbody.data.aurora.read_lightcone_particles`.
 """
 
 from ._layouts import OUTPUT_PARTICLE

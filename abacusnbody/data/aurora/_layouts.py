@@ -256,3 +256,12 @@ HEALSTRUCT = Layout(
 LAYOUTS = (MAPNODE, OUTPUT_PARTICLE, HEALSTRUCT)
 # ASDF data column name -> layout
 BY_COLNAME = {col: lay for lay in LAYOUTS for col in lay.layout_keys}
+
+# Fields read when `load` is not given. rel_vel and rel_vel_healpix are left out: they
+# only mean anything for MAPs, so callers who want them ask (or pass load='all').
+DEFAULT_LOAD = {
+    'maplogs': ('pos', 'vel', 'mult', 'control'),
+    'timeslice_subsample': ('pos', 'vel', 'is_map', 'mult'),
+    'lightcone_particle': ('pos', 'vel', 'is_map', 'mult'),
+    'lightcone_healpix': ('pixel', 'count'),
+}
