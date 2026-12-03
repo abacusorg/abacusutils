@@ -9,6 +9,8 @@ The minimum Python version is 3.10.
 Improvements
 ~~~~~~~~~~~~
 - asdf: implement Blosc2 (``bsc2``) compression
+- aurora: unpack maplogs, ``output_particle``, and HEALPix records with fused Numba
+  kernels generated for the requested fields
 
 Fixes
 ~~~~~
