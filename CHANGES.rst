@@ -15,6 +15,8 @@ Improvements
   Peak memory now scales with the output.
 - read_asdf: accept a list of files, a directory, or a glob pattern, and stack the
   file headers in ``meta``
+- read_asdf: new ``where`` argument for Aurora formats, a function of field names
+  that Numba compiles into a row filter applied before unpacking
 
 Fixes
 ~~~~~

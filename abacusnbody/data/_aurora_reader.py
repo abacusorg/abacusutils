@@ -9,8 +9,10 @@ parses the tree with libyaml, finds the block, and reads the frame's chunks itse
 - a thread per file reads compressed chunks sequentially (each chunk's own header gives
   its compressed size, so chunks of uneven size need no special handling);
 - a task on a shared thread pool decompresses each chunk, on one blosc2 thread, into the
-  worker's own buffer, then decodes it straight into the output arrays, which are
-  allocated once, at their final size.
+  worker's own buffer, then either filters it (copying passing records) or decodes it
+  straight into the output;
+- with a filter, the surviving records are decoded once their total is known, so the
+  output arrays are allocated once, at their final size.
 
 It depends on the ASDF block header and the blosc2 frame format (frame header, chunk
 headers, offsets index), which are documented. Files that are not a single ``bsc2``
@@ -356,9 +358,11 @@ def default_nthreads():
     return max(1, min(ncpu_in_mask(), _MAX_DEFAULT_THREADS))
 
 
-def read(infos, fields, float_dtype=np.float32, nthreads=None, nthreads_io=None):
-    """Decode ``fields`` from every file, on ``nthreads`` workers, with ``nthreads_io``
-    files read at once (default: ``nthreads``).
+def read(
+    infos, fields, where=None, float_dtype=np.float32, nthreads=None, nthreads_io=None
+):
+    """Decode ``fields`` of the records passing ``where`` from every file, on ``nthreads``
+    workers, with ``nthreads_io`` files read at once (default: ``nthreads``).
 
     Returns ``(columns, rows_per_file)``; rows are in file order.
     """
@@ -368,6 +372,7 @@ def read(infos, fields, float_dtype=np.float32, nthreads=None, nthreads_io=None)
     layout = infos[0].layout
     nthreads = nthreads or default_nthreads()
     decode = codegen.decoder(layout, [f for f in layout.fields if f in fields])
+    filt = codegen.compile_where(layout, where) if where is not None else None
     kernel_float = float_dtype if _writable(float_dtype) else np.float32
 
     nfiles = min(nthreads_io or nthreads, len(infos))
@@ -383,17 +388,40 @@ def read(infos, fields, float_dtype=np.float32, nthreads=None, nthreads_io=None)
         }
 
     with ThreadPoolExecutor(nthreads) as pool, ThreadPoolExecutor(nfiles) as files:
-        rows = [i.nrows for i in infos]
-        offsets = np.concatenate([[0], np.cumsum(rows)])
-        outs = alloc(int(offsets[-1]))
+        if filt is None:
+            rows = [i.nrows for i in infos]
+            offsets = np.concatenate([[0], np.cumsum(rows)])
+            outs = alloc(int(offsets[-1]))
 
-        def scan_decode(k):
-            def task(words, row):
-                decode(words, outs, int(offsets[k]) + row)
+            def scan_decode(k):
+                def task(words, row):
+                    decode(words, outs, int(offsets[k]) + row)
 
-            _scan(infos[k], pool, task, nbufs, scratch, cancel)
+                _scan(infos[k], pool, task, nbufs, scratch, cancel)
 
-        _run_all(files, scan_decode, len(infos), cancel)
+            _run_all(files, scan_decode, len(infos), cancel)
+        else:
+
+            def scan_filter(k):
+                def task(words, row):
+                    dst = np.empty_like(words)
+                    n = filt(words, dst, 0)
+                    # keep a mostly-empty buffer alive only if the copy would cost more
+                    return dst[:n].copy() if n < len(words) // 2 else dst[:n]
+
+                return _scan(infos[k], pool, task, nbufs, scratch, cancel)
+
+            pieces = _run_all(files, scan_filter, len(infos), cancel)
+            rows = [sum(len(p) for p in ps) for ps in pieces]
+            outs = alloc(sum(rows))
+            futures, off = [], 0
+            for k, ps in enumerate(pieces):
+                for p in ps:
+                    if len(p):
+                        futures.append(pool.submit(decode, p, outs, off))
+                        off += len(p)
+            for f in futures:
+                f.result()
     if kernel_float is not float_dtype:
         for f in outs:
             if layout.fields[f].dtype is FLOAT:

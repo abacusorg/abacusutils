@@ -3,8 +3,8 @@ Internal: the Aurora data type layouts and instructions for decoding them from r
 
 Each layout is described once, as a table of fields. A field lists the 32-bit words of
 the record it reads and one Numba expression per output component, written in terms of
-locals ``w0, w1, ...`` (the record's 32-bit words). The decode kernels in
-:mod:`._aurora_codegen` are generated from these tables.
+locals ``w0, w1, ...`` (the record's 32-bit words). The decode and filter kernels
+in :mod:`._aurora_codegen` are generated from these tables.
 
 Expressions may index the lookup tables in :data:`LUTS`, which are passed to the kernels
 as arguments. The kernels load each word as ``int64``, so integer arithmetic
@@ -37,6 +37,8 @@ class Field:
     words: tuple
     exprs: tuple
     dtype: object
+    # scalar names that `where` functions use, one per component
+    components: tuple
     # the decoded value can exceed the default integer dtype, so the decoder checks it
     wide: bool = False
 
@@ -48,6 +50,15 @@ class Layout:
     fields: dict
     # header key holding the layout string, per ASDF data column name
     layout_keys: dict
+
+    @property
+    def components(self):
+        """scalar name -> (field name, component index)"""
+        return {
+            c: (name, i)
+            for name, f in self.fields.items()
+            for i, c in enumerate(f.components)
+        }
 
     def field_shape(self, name, n):
         return (
@@ -69,8 +80,8 @@ def _vect32(w, c):
     )
 
 
-def _scalar(words, expr, dtype):
-    return Field(words, (expr,), dtype)
+def _scalar(words, expr, dtype, name):
+    return Field(words, (expr,), dtype, (name,))
 
 
 # --------------------------------------------------------------------------------------
@@ -95,15 +106,20 @@ MAPNODE = Layout(
                 _MAPPOS.format('w0 & 0x1FFFFF'),
             ),
             FLOAT,
+            ('x', 'y', 'z'),
         ),
-        'vel': Field((2,), tuple(_vect32('w2', c) for c in range(3)), FLOAT),
+        'vel': Field(
+            (2,), tuple(_vect32('w2', c) for c in range(3)), FLOAT, ('vx', 'vy', 'vz')
+        ),
         # low 24 bits; the top byte is rel_vel_healpix on epoch nodes
-        'mult': _scalar((3,), 'w3 & 0xFFFFFF', np.int32),
-        'control': _scalar((4,), 'w4 & 0xFFFF', np.uint16),
-        'node_type': _scalar((4,), 'w4 & 3', np.uint8),
-        'timestep': _scalar((4,), '(w4 & 0xFFFF) >> 2', np.int32),
+        'mult': _scalar((3,), 'w3 & 0xFFFFFF', np.int32, 'mult'),
+        'control': _scalar((4,), 'w4 & 0xFFFF', np.uint16, 'control'),
+        'node_type': _scalar((4,), 'w4 & 3', np.uint8, 'node_type'),
+        'timestep': _scalar((4,), '(w4 & 0xFFFF) >> 2', np.int32, 'timestep'),
         # a full uint32, returned as int32 so that it can take part in arithmetic
-        'mult_sec': Field((4, 5), (f'w5 if {_NT} == 1 else 0',), np.int32, wide=True),
+        'mult_sec': Field(
+            (4, 5), (f'w5 if {_NT} == 1 else 0',), np.int32, ('mult_sec',), wide=True
+        ),
         'pid': Field(
             (4, 5),
             (
@@ -112,28 +128,34 @@ MAPNODE = Layout(
                 f'(w5 >> 16) if {_NT} == 0 else 0',
             ),
             np.uint16,
+            ('pid_i', 'pid_j', 'pid_k'),
         ),
         'density': _scalar(
             (4,),
             f'UF44[(w4 >> 16) & 0xFF] if {_NT} != 0 else np.float32(0.0)',
             FLOAT,
+            'density',
         ),
         'vel_disp': _scalar(
             (4,),
             f'UF35[(w4 >> 24) & 0xFF] if {_NT} != 0 else np.float32(0.0)',
             FLOAT,
+            'vel_disp',
         ),
-        'length': _scalar((4, 5), f'(w5 & 0xFFFF) if {_NT} >= 2 else 0', np.int32),
+        'length': _scalar(
+            (4, 5), f'(w5 & 0xFFFF) if {_NT} >= 2 else 0', np.int32, 'length'
+        ),
         'rel_vel': _scalar(
             (4, 5),
             f'UF35[(w5 >> 16) & 0xFF] if {_NT} >= 2 else np.float32(0.0)',
             FLOAT,
+            'rel_vel',
         ),
         'rel_vel_healpix': _scalar(
-            (3, 4), f'(w3 >> 24) if {_NT} >= 2 else 0', np.uint8
+            (3, 4), f'(w3 >> 24) if {_NT} >= 2 else 0', np.uint8, 'rel_vel_healpix'
         ),
         'lc_label': _scalar(
-            (4, 5), f'((w5 >> 24) & 0xFF) if {_NT} == 2 else 0', np.uint8
+            (4, 5), f'((w5 >> 24) & 0xFF) if {_NT} == 2 else 0', np.uint8, 'lc_label'
         ),
     },
     layout_keys={'maplogs': 'MapLogLayout'},
@@ -157,22 +179,28 @@ OUTPUT_PARTICLE = Layout(
             (0, 1, 2),
             tuple(_OPPOS.format(f'w{k}') for k in range(3)),
             FLOAT,
+            ('x', 'y', 'z'),
         ),
-        'vel': Field((3,), tuple(_vect32('w3', c) for c in range(3)), FLOAT),
+        'vel': Field(
+            (3,), tuple(_vect32('w3', c) for c in range(3)), FLOAT, ('vx', 'vy', 'vz')
+        ),
         # undefined for MAPs, but decoded the same way for every record
         'pid': Field(
             (4, 5),
             ('w4 & 0xFFFF', 'w4 >> 16', 'w5 & 0xFFFF'),
             np.uint16,
+            ('pid_i', 'pid_j', 'pid_k'),
         ),
-        'density': _scalar((5,), 'UF44[(w5 >> 16) & 0xFF]', FLOAT),
-        'vel_disp': _scalar((5,), 'UF35[(w5 >> 24) & 0xFF]', FLOAT),
-        'is_map': _scalar((5,), _MAP, np.bool_),
-        'mult': _scalar((4, 5), f'(w4 >> 8) if {_MAP} else 0', np.int32),
+        'density': _scalar((5,), 'UF44[(w5 >> 16) & 0xFF]', FLOAT, 'density'),
+        'vel_disp': _scalar((5,), 'UF35[(w5 >> 24) & 0xFF]', FLOAT, 'vel_disp'),
+        'is_map': _scalar((5,), _MAP, np.bool_, 'is_map'),
+        'mult': _scalar((4, 5), f'(w4 >> 8) if {_MAP} else 0', np.int32, 'mult'),
         'rel_vel': _scalar(
-            (4, 5), f'UF35[w4 & 0xFF] if {_MAP} else np.float32(0.0)', FLOAT
+            (4, 5), f'UF35[w4 & 0xFF] if {_MAP} else np.float32(0.0)', FLOAT, 'rel_vel'
         ),
-        'rel_vel_healpix': _scalar((5,), f'(w5 & 0xFF) if {_MAP} else 0', np.uint8),
+        'rel_vel_healpix': _scalar(
+            (5,), f'(w5 & 0xFF) if {_MAP} else 0', np.uint8, 'rel_vel_healpix'
+        ),
     },
     layout_keys={
         'lightcone_particle': 'LightconeParticleLayout',
@@ -189,11 +217,13 @@ HEALSTRUCT = Layout(
     name='pixel36_dist9_count19',
     nwords=2,
     fields={
-        'pixel': _scalar((0, 1), '(w1 << 4) | (w0 >> 28)', np.uint64),
-        'dist_bin': _scalar((0,), '(w0 >> 19) & 0x1FF', np.int32),
-        'count': _scalar((0,), 'w0 & 0x7FFFF', np.int32),
-        'healstruct': Field((0, 1), ('(w1 << 32) | w0',), np.uint64),
-        'voxel_id': _scalar((0, 1), '(w1 << 13) | (w0 >> 19)', np.uint64),
+        'pixel': _scalar((0, 1), '(w1 << 4) | (w0 >> 28)', np.uint64, 'pixel'),
+        'dist_bin': _scalar((0,), '(w0 >> 19) & 0x1FF', np.int32, 'dist_bin'),
+        'count': _scalar((0,), 'w0 & 0x7FFFF', np.int32, 'count'),
+        # the raw packed value; int64 in a kernel (negative for pixel >= 2^35), so it is
+        # left out of `where`, which has pixel, dist_bin, count and voxel_id instead
+        'healstruct': Field((0, 1), ('(w1 << 32) | w0',), np.uint64, ()),
+        'voxel_id': _scalar((0, 1), '(w1 << 13) | (w0 >> 19)', np.uint64, 'voxel_id'),
     },
     layout_keys={'lightcone_healpix': 'HealStructLayout'},
 )

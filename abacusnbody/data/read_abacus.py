@@ -13,8 +13,8 @@ deals with the container formats and high-level logic of
 file names, Astropy tables, etc.
 
 Aurora formats (maplogs, subsamples, light cones) are read by the
-streaming reader in :mod:`._aurora_reader`, which unpacks chunk by
-chunk. Everything else goes through asdf, with per-format
+streaming reader in :mod:`._aurora_reader`, which filters and unpacks
+chunk by chunk. Everything else goes through asdf, with per-format
 unpacking routed through a small registry (``_HANDLERS``).
 """
 
@@ -59,6 +59,7 @@ def read_asdf(
     colname=None,
     dtype=np.float32,
     verbose=True,
+    where=None,
     nthreads=None,
     nthreads_io=None,
     **kwargs,
@@ -118,9 +119,31 @@ def read_asdf(
     verbose: bool, optional
         Print informational messages. Default: True
 
+    where: callable or None, optional
+        Aurora formats only. Keep only the rows for which this function returns true.
+        Its parameter names choose the fields it sees, with vector fields split into
+        components: ``x, y, z`` (``pos``), ``vx, vy, vz`` (``vel``), and
+        ``pid_i, pid_j, pid_k`` (``pid``). It is
+        called once per row with scalar arguments, compiled by Numba, and applied to
+        the packed data before anything is unpacked, so fields used only for the
+        selection need not be in ``load``. For example::
+
+            from abacusnbody.data.maplog import NODE_TIMESLICE
+
+            where = lambda node_type, timestep, mult: (
+                (node_type == NODE_TIMESLICE) & (timestep == 800) & (mult >= 200)
+            )
+
+        Use ``&``, ``|``, ``~``, comparisons, and arithmetic (division by zero gives
+        inf or nan, as in NumPy); variables it refers to are frozen when it is
+        compiled, and helper functions it calls must be decorated with
+        ``numba.njit``. If Numba cannot compile it, a warning is issued and it is
+        evaluated on NumPy arrays instead, which is slower. HEALPix files offer
+        ``pixel``, ``dist_bin``, ``count`` and ``voxel_id``, but not ``healstruct``.
+
     nthreads: int or None, optional
-        Aurora formats only. Threads for decompressing and unpacking. Default: the
-        number of CPUs available, up to 32.
+        Aurora formats only. Threads for decompressing, filtering and unpacking.
+        Default: the number of CPUs available, up to 32.
 
     nthreads_io: int or None, optional
         Aurora formats only. Threads reading the files, which is also the number of
@@ -161,9 +184,14 @@ def read_asdf(
         infos, why = _aurora_file_infos(paths, colname, nthreads_io or nthreads)
     if infos is not None:
         return _read_aurora(
-            paths, infos, multi, load, dtype, nthreads, nthreads_io, kwargs
+            paths, infos, multi, load, dtype, where, nthreads, nthreads_io, kwargs
         )
 
+    if where is not None:
+        raise ValueError(
+            '`where` is only supported for Aurora formats (maplogs, subsamples, light '
+            'cones) stored as a single bsc2 block'
+        )
     tables = [
         _read_asdf_file(p, load, colname, dtype, verbose, dict(kwargs), why)
         for p in paths
@@ -212,7 +240,9 @@ def _aurora_file_infos(paths, colname, nthreads):
     return infos, None
 
 
-def _read_aurora(paths, infos, multi, load, dtype, nthreads, nthreads_io, kwargs):
+def _read_aurora(
+    paths, infos, multi, load, dtype, where, nthreads, nthreads_io, kwargs
+):
     from . import _aurora_reader
 
     layout, colname = infos[0].layout, infos[0].colname
@@ -235,7 +265,12 @@ def _read_aurora(paths, infos, multi, load, dtype, nthreads, nthreads_io, kwargs
         )
 
     cols, rows = _aurora_reader.read(
-        infos, fields, float_dtype=dtype, nthreads=nthreads, nthreads_io=nthreads_io
+        infos,
+        fields,
+        where=where,
+        float_dtype=dtype,
+        nthreads=nthreads,
+        nthreads_io=nthreads_io,
     )
     if multi:
         meta = _aurora_reader.stack_headers([info.meta for info in infos])
