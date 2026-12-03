@@ -19,6 +19,8 @@ Improvements
 Fixes
 ~~~~~
 - HOD: fix reseed in NumPy 2 by updating ``parallel_numpy_rng`` dependency
+- read_asdf: raise ``TypeError`` for unknown keyword arguments instead of silently
+  ignoring them
 
 2.1.2 (2025-10-13)
 ------------------
