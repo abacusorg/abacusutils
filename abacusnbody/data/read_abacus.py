@@ -34,6 +34,9 @@ __all__ = ['read_asdf']
 
 ASDF_DATA_KEY = 'data'
 ASDF_HEADER_KEY = 'header'
+# keyword arguments accepted besides the named parameters: asdf-level overrides, the pid
+# format's ppd, and the deprecated load_pos/load_vel
+_EXTRA_KWARGS = {'data_key', 'header_key', 'ppd', 'load_pos', 'load_vel'}
 
 
 _DEFAULT_LOAD = {
@@ -145,6 +148,11 @@ def read_asdf(
     """
     from . import _aurora_reader
 
+    unknown = sorted(set(kwargs) - _EXTRA_KWARGS)
+    if unknown:
+        raise TypeError(
+            f'read_asdf() got unexpected keyword arguments: {", ".join(unknown)}'
+        )
     paths, multi = _aurora_reader.resolve_paths(fn)
 
     # explicit asdf-level keys ask for the generic asdf path

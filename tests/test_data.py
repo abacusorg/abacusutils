@@ -291,6 +291,14 @@ def test_pack9():
     assert p.colnames == ['pid']
 
 
+def test_read_asdf_rejects_unknown_keywords():
+    from abacusnbody.data.read_abacus import read_asdf
+
+    fn = EXAMPLE_SIM / 'halos' / 'z0.000' / 'field_rv_A' / 'field_rv_A_000.asdf'
+    with pytest.raises(TypeError, match='lod'):
+        read_asdf(fn, lod=('pos',))
+
+
 def test_read_asdf():
     """Test reading rvint and pid files with read_asdf"""
     from abacusnbody.data.read_abacus import read_asdf
