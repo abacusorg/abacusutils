@@ -19,7 +19,6 @@ unpacking routed through a small registry (``_HANDLERS``).
 """
 
 # TODO: generator to iterate over files
-# TODO: load multiple files into concatenated table
 
 import warnings
 from os.path import basename
@@ -58,15 +57,22 @@ def read_asdf(
     dtype=np.float32,
     verbose=True,
     nthreads=None,
+    nthreads_io=None,
     **kwargs,
 ):
     """
-    Read an Abacus ASDF file.  The result will be returned in an Astropy table.
+    Read one or more Abacus ASDF files.  The result will be returned in an Astropy table.
 
     Parameters
     ----------
-    fn: str
-        The filename of the ASDF file to load
+    fn: str, path, or list of them
+        The file(s) to load. A string containing ``*``, ``?``, or ``[`` is a glob
+        pattern (not recursive). A directory means the ``*.asdf`` files directly inside
+        it or, if it has none, those in its subdirectories, so a simulation's
+        ``maplogs/`` reads every ``col*/``. A list may mix files, directories, and
+        patterns, and a pattern may match directories. Several files are read
+        concurrently and concatenated in sorted order (lists keep their own order). All
+        files must hold the same data column.
 
     load: str, list of str, or None, optional
         A list of columns to load. The default (``None``) is to load columns based on
@@ -113,6 +119,10 @@ def read_asdf(
         Aurora formats only. Threads for decompressing and unpacking. Default: the
         number of CPUs available, up to 32.
 
+    nthreads_io: int or None, optional
+        Aurora formats only. Threads reading the files, which is also the number of
+        files read at once. Default: the same as ``nthreads``.
+
     Returns
     -------
     table: astropy.Table
@@ -126,40 +136,87 @@ def read_asdf(
         keyed by section name (e.g. ``'header_read'``,
         ``'header_write'``).
 
+        When ``fn`` names several files, the headers are stacked key by key: numeric
+        values become arrays with one entry per file (masked where a file lacks the
+        key), and other values become lists (``None`` where missing).
+        ``meta['files']`` lists the files, and rows ``file_offsets[i]`` up to
+        ``file_offsets[i + 1]`` of the table come from file ``i``, where
+        ``file_offsets = meta['file_offsets']``.
     """
-    import os
-
-    from ._aurora_reader import NotStreamable, read_file_info
-
-    info = None
-    if not isinstance(fn, (str, os.PathLike)):
-        why = 'Aurora files are read by path, not from file objects'
-    elif {'data_key', 'header_key'} & set(kwargs):
-        why = 'data_key and header_key do not apply to Aurora files'
-    else:
-        try:
-            info = read_file_info(fn)
-        except NotStreamable as e:
-            why = str(e)
-    if info is None:
-        return _read_asdf_file(fn, load, colname, dtype, verbose, dict(kwargs), why)
-    if colname is not None and colname != info.colname:
-        raise ValueError(f'{info.path} holds {info.colname!r}, not {colname!r}')
-    return _read_aurora(info, load, dtype, nthreads, kwargs)
-
-
-def _read_aurora(info, load, dtype, nthreads, kwargs):
     from . import _aurora_reader
 
-    layout, colname = info.layout, info.colname
-    key = layout.layout_keys[colname]
-    # Absent in files that predate the layout key; present-but-different is an error.
-    found = info.header.get(key)
-    if found is not None and found != layout.name:
-        raise ValueError(
-            f'{key} {found!r} in {info.path} does not match the only layout this '
-            f'reader supports ({layout.name!r})'
+    paths, multi = _aurora_reader.resolve_paths(fn)
+
+    # explicit asdf-level keys ask for the generic asdf path
+    infos, why = None, 'data_key and header_key do not apply to Aurora files'
+    if not ({'data_key', 'header_key'} & set(kwargs)):
+        infos, why = _aurora_file_infos(paths, colname, nthreads_io or nthreads)
+    if infos is not None:
+        return _read_aurora(
+            paths, infos, multi, load, dtype, nthreads, nthreads_io, kwargs
         )
+
+    tables = [
+        _read_asdf_file(p, load, colname, dtype, verbose, dict(kwargs), why)
+        for p in paths
+    ]
+    if not multi:
+        return tables[0]
+
+    from astropy.table import vstack
+
+    metas = [t.meta for t in tables]
+    rows = [len(t) for t in tables]
+    for t in tables:
+        t.meta = {}
+    table = vstack(tables, join_type='exact')
+    table.meta = _aurora_reader.stack_headers(metas)
+    table.meta['files'] = list(paths)
+    table.meta['file_offsets'] = np.concatenate([[0], np.cumsum(rows)]).astype(np.int64)
+    return table
+
+
+def _aurora_file_infos(paths, colname, nthreads):
+    """Stream metadata for each file and None, or None and why the files cannot be
+    streamed."""
+    import os
+
+    from ._aurora_reader import NotStreamable, read_file_info, read_file_infos
+
+    if not all(isinstance(p, (str, os.PathLike)) for p in paths):
+        return None, 'Aurora files are read by path, not from file objects'
+    try:
+        first = read_file_info(paths[0])
+    except NotStreamable as e:
+        return None, str(e)
+    try:
+        infos = [first] + read_file_infos(paths[1:], nthreads) if paths[1:] else [first]
+    except NotStreamable as e:
+        raise ValueError(f'{e}; it has a different format than {paths[0]}') from e
+    for info in infos:
+        if info.colname != first.colname:
+            raise ValueError(
+                f'files hold different data columns: {info.path} has {info.colname!r}, '
+                f'{first.path} has {first.colname!r}'
+            )
+    if colname is not None and colname != first.colname:
+        raise ValueError(f'{first.path} holds {first.colname!r}, not {colname!r}')
+    return infos, None
+
+
+def _read_aurora(paths, infos, multi, load, dtype, nthreads, nthreads_io, kwargs):
+    from . import _aurora_reader
+
+    layout, colname = infos[0].layout, infos[0].colname
+    key = layout.layout_keys[colname]
+    for info in infos:
+        # Absent in files that predate the layout key; present-but-different is an error.
+        found = info.header.get(key)
+        if found is not None and found != layout.name:
+            raise ValueError(
+                f'{key} {found!r} in {info.path} does not match the only layout this '
+                f'reader supports ({layout.name!r})'
+            )
 
     load = _resolve_columns(colname, load, kwargs)
     fields = tuple(layout.fields) if load == 'all' else tuple(dict.fromkeys(load))
@@ -169,8 +226,16 @@ def _read_aurora(info, load, dtype, nthreads, kwargs):
             f'unknown fields {sorted(unknown)}; valid: {list(layout.fields)}'
         )
 
-    cols, _ = _aurora_reader.read([info], fields, float_dtype=dtype, nthreads=nthreads)
-    table = Table(meta=info.meta)
+    cols, rows = _aurora_reader.read(
+        infos, fields, float_dtype=dtype, nthreads=nthreads, nthreads_io=nthreads_io
+    )
+    if multi:
+        meta = _aurora_reader.stack_headers([info.meta for info in infos])
+        meta['files'] = list(paths)
+        meta['file_offsets'] = np.concatenate([[0], np.cumsum(rows)]).astype(np.int64)
+    else:
+        meta = infos[0].meta
+    table = Table(meta=meta)
     for name in fields:
         table.add_column(cols[name], name=name, copy=False)
     return table
