@@ -13,6 +13,8 @@ Improvements
   kernels generated for the requested fields
 - read_asdf: stream Aurora files (maplogs, subsamples, light cones) chunk by chunk.
   Peak memory now scales with the output.
+- read_asdf: accept a list of files, a directory, or a glob pattern, and stack the
+  file headers in ``meta``
 
 Fixes
 ~~~~~

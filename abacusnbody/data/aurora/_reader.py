@@ -19,6 +19,8 @@ all zeros, only in the offsets index), raise :class:`NotStreamable`, and the cal
 back to asdf.
 """
 
+import glob
+import os
 import queue
 import struct
 import threading
@@ -36,7 +38,10 @@ from ..asdf import ncpu_in_mask
 __all__ = [
     'NotStreamable',
     'read_file_info',
+    'read_file_infos',
     'read',
+    'resolve_paths',
+    'stack_headers',
 ]
 
 # Process-wide. blosc2 holds the GIL while it decompresses unless told otherwise, which
@@ -213,6 +218,15 @@ def _chunk_offsets(f, pos):
     return np.frombuffer(blosc2.decompress2(head + f.read(cbytes - 16)), np.int64)
 
 
+def read_file_infos(paths, nthreads=None):
+    """read_file_info for each path, concurrently: on network file systems each costs a
+    round trip or two of latency."""
+    if len(paths) == 1:
+        return [read_file_info(paths[0])]
+    with ThreadPoolExecutor(min(len(paths), nthreads or default_nthreads())) as pool:
+        return list(pool.map(read_file_info, paths))
+
+
 def _iter_chunks(info, free, cancel):
     """Yield ``(buffer, compressed size, uncompressed size)`` for each chunk, in file order.
 
@@ -342,8 +356,9 @@ def default_nthreads():
     return max(1, min(ncpu_in_mask(), _MAX_DEFAULT_THREADS))
 
 
-def read(infos, fields, float_dtype=np.float32, nthreads=None):
-    """Decode ``fields`` from every file.
+def read(infos, fields, float_dtype=np.float32, nthreads=None, nthreads_io=None):
+    """Decode ``fields`` from every file, on ``nthreads`` workers, with ``nthreads_io``
+    files read at once (default: ``nthreads``).
 
     Returns ``(columns, rows_per_file)``; rows are in file order.
     """
@@ -355,7 +370,7 @@ def read(infos, fields, float_dtype=np.float32, nthreads=None):
     decode = codegen.decoder(layout, [f for f in layout.fields if f in fields])
     kernel_float = float_dtype if _writable(float_dtype) else np.float32
 
-    nfiles = min(nthreads, len(infos))
+    nfiles = min(nthreads_io or nthreads, len(infos))
     # per file: the read-ahead, plus the chunks this file's share of the workers holds
     nbufs = max(2, READ_AHEAD // nfiles) + -(-nthreads // nfiles)
     scratch = _Scratch()
@@ -384,6 +399,87 @@ def read(infos, fields, float_dtype=np.float32, nthreads=None):
             if layout.fields[f].dtype is FLOAT:
                 outs[f] = outs[f].astype(float_dtype)
     return outs, rows
+
+
+def resolve_paths(fn):
+    """Expand ``fn`` to a list of files; also return whether it named several.
+
+    A string with glob characters is a (non-recursive) glob unless it names an existing
+    file. A directory means the ``*.asdf`` files directly inside it or, if it has none,
+    those in its subdirectories (a simulation's ``maplogs/`` holds them in ``col*/``).
+    Glob matches and list items are expanded the same way. Anything else (e.g. a file
+    object) passes through as is.
+    """
+    if isinstance(fn, (str, os.PathLike)):
+        s = os.fspath(fn)
+        if glob.has_magic(s) and not os.path.exists(s):
+            matches = sorted(glob.glob(s))
+            if not matches:
+                raise FileNotFoundError(f'no files match {s!r}')
+            return [p for m in matches for p in resolve_paths(m)[0]], True
+        if os.path.isdir(s):
+            return _asdf_files(s), True
+        return [s], False
+    if isinstance(fn, (list, tuple)):
+        paths = [p for item in fn for p in resolve_paths(item)[0]]
+        if not paths:
+            raise FileNotFoundError('empty list of files')
+        return paths, True
+    return [fn], False
+
+
+def _asdf_files(d):
+    # One level only: deeper, a simulation's subsamples/ would mix redshifts, which hold
+    # the same product, so nothing downstream would object.
+    for pattern in ('*.asdf', os.path.join('*', '*.asdf')):
+        paths = sorted(glob.glob(os.path.join(glob.escape(d), pattern)))
+        if paths:
+            return paths
+    raise FileNotFoundError(f'no .asdf files in directory {d!r} or its subdirectories')
+
+
+_MISSING = object()
+
+
+def _numeric(v):
+    if v is None or isinstance(v, (str, bytes, dict)):
+        return None
+    try:
+        a = np.asarray(v)
+    except (ValueError, TypeError):
+        return None
+    return a if a.dtype.kind in 'biuf' else None
+
+
+def stack_headers(headers):
+    """Stack per-file header dicts key by key.
+
+    Numeric values become arrays with one entry per file (masked where a file lacks the
+    key), nested dicts are stacked recursively, and anything else becomes a list with
+    ``None`` where missing.
+    """
+    out = {}
+    for key in dict.fromkeys(k for h in headers for k in h):
+        vals = [h.get(key, _MISSING) for h in headers]
+        present = [v for v in vals if v is not _MISSING]
+        if all(isinstance(v, dict) for v in present):
+            out[key] = stack_headers([v if isinstance(v, dict) else {} for v in vals])
+            continue
+        arrs = [_numeric(v) for v in present]
+        if all(a is not None for a in arrs) and len({a.shape for a in arrs}) == 1:
+            if len(present) == len(vals):
+                out[key] = np.stack(arrs)
+            else:
+                fill = np.zeros_like(np.stack(arrs[:1])[0])
+                data = np.stack(
+                    [fill if v is _MISSING else np.asarray(v) for v in vals]
+                )
+                mask = np.zeros(data.shape, bool)
+                mask[[v is _MISSING for v in vals]] = True
+                out[key] = np.ma.masked_array(data, mask=mask)
+        else:
+            out[key] = [None if v is _MISSING else v for v in vals]
+    return out
 
 
 _KERNEL_DTYPES = {np.dtype(t) for t in (np.bool_, np.float32, np.float64)} | {
