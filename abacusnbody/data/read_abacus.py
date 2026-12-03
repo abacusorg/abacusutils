@@ -12,10 +12,13 @@ in other modules (e.g. bitpacked); this interface mainly
 deals with the container formats and high-level logic of
 file names, Astropy tables, etc.
 
-Aurora formats (maplogs, subsamples, light cones) are read by the
-streaming reader in :mod:`._aurora_reader`, which filters and unpacks
-chunk by chunk. Everything else goes through asdf, with per-format
-unpacking routed through a small registry (``_HANDLERS``).
+Aurora formats (maplogs, subsamples, light cones) have their own
+readers (:func:`read_maplogs`, :func:`read_subsamples`,
+:func:`read_lightcone_particles`, :func:`read_lightcone_healpix`), and
+:func:`read_asdf` reads them too. Both use the streaming reader in
+:mod:`._aurora_reader`, which filters and unpacks chunk by chunk.
+Everything else goes through asdf, with per-format unpacking routed
+through a small registry (``_HANDLERS``).
 """
 
 # TODO: generator to iterate over files
@@ -30,7 +33,13 @@ from ._aurora_layouts import BY_COLNAME
 from .bitpacked import unpack_pids, unpack_rvint
 from .pack9 import unpack_pack9
 
-__all__ = ['read_asdf']
+__all__ = [
+    'read_asdf',
+    'read_maplogs',
+    'read_subsamples',
+    'read_lightcone_particles',
+    'read_lightcone_healpix',
+]
 
 ASDF_DATA_KEY = 'data'
 ASDF_HEADER_KEY = 'header'
@@ -67,6 +76,10 @@ def read_asdf(
     """
     Read one or more Abacus ASDF files.  The result will be returned in an Astropy table.
 
+    Aurora files can also be read with :func:`read_maplogs`, :func:`read_subsamples`,
+    :func:`read_lightcone_particles`, and :func:`read_lightcone_healpix`, which take
+    only the arguments that apply to each and check that the files hold that product.
+
     Parameters
     ----------
     fn: str, path, or list of them
@@ -88,7 +101,7 @@ def read_asdf(
         valid load keys are: ``'pos', 'vel', 'pid', 'lagr_pos', 'tagged', 'density',
         'lagr_idx', 'aux'``.
 
-        For Aurora ``output_particle`` / ``lightcone_particle``, the valid load keys
+        For Aurora ``timeslice_subsample`` / ``lightcone_particle``, the valid load keys
         are: ``'pos', 'vel', 'pid', 'density', 'vel_disp', 'is_map', 'mult',
         'rel_vel', 'rel_vel_healpix'``.
 
@@ -108,7 +121,7 @@ def read_asdf(
 
     colname: str or None, optional
         The internal column name in the ASDF file to load.  Probably one of ``'rvint'``,
-        ``'packedpid'``, ``'pid'``, ``'pack9'``, ``'output_particle'``,
+        ``'packedpid'``, ``'pid'``, ``'pack9'``, ``'timeslice_subsample'``,
         ``'lightcone_particle'``, ``'lightcone_healpix'``, or ``'maplogs'``.
         In most cases, the name can be automatically detected, which is the default
         behavior (``None``).
@@ -211,6 +224,227 @@ def read_asdf(
     table.meta['files'] = list(paths)
     table.meta['file_offsets'] = np.concatenate([[0], np.cumsum(rows)]).astype(np.int64)
     return table
+
+
+def read_maplogs(
+    fn, load=None, where=None, dtype=np.float32, nthreads=None, nthreads_io=None
+):
+    """
+    Read Aurora MAP logs into an Astropy table.
+
+    A MAP log holds one ``MapNode`` record per event in the life of a MAP: its
+    formation, a merger, a light cone crossing, or a timeslice output. ``node_type``
+    tells them apart (compare it with the ``NODE_*`` constants in
+    :mod:`abacusnbody.data.maplog`), and fields that do not apply to a node are zero.
+
+    Parameters
+    ----------
+    fn: str, path, or list of them
+        A ``maplogs`` file, a directory of them, a glob pattern, or a list of these.
+        Several files are read concurrently and concatenated (see :func:`read_asdf`).
+
+    load: str, list of str, or None, optional
+        The fields to load, or ``'all'`` for every field but ``redshift``. Default:
+        ``('pos', 'vel', 'mult', 'control')``.
+
+        - ``pos``, ``vel``: position (Mpc/h) and velocity (km/s), shape (N, 3)
+        - ``mult``: multiplicity
+        - ``control``: the raw control word, which holds ``node_type`` and ``timestep``
+        - ``node_type``, ``timestep``
+        - ``mult_sec``: multiplicity of the secondary (merger nodes)
+        - ``pid``: Lagrangian index, shape (N, 3) (formation nodes)
+        - ``density``, ``vel_disp`` (all but formation nodes)
+        - ``length``, ``rel_vel``, ``rel_vel_healpix`` (light cone and timeslice nodes)
+        - ``lc_label`` (light cone nodes)
+        - ``redshift``: the redshift at the start of the node's timestep
+
+    where: callable or None, optional
+        Keep only the rows for which this function returns true. Its parameter names
+        choose the fields it sees: any field above, with ``pos``, ``vel`` and ``pid``
+        split into ``x, y, z``, ``vx, vy, vz`` and ``pid_i, pid_j, pid_k``. It is
+        compiled by Numba and applied before unpacking; see :func:`read_asdf` for
+        what it may contain. For example, the MAPs of at least 200 particles in the
+        timeslice at step 800::
+
+            from abacusnbody.data.maplog import NODE_TIMESLICE
+
+            t = read_maplogs(
+                fn,
+                where=lambda node_type, timestep, mult: (
+                    (node_type == NODE_TIMESLICE) & (timestep == 800) & (mult >= 200)
+                ),
+            )
+
+    dtype: np.dtype, optional
+        The precision of floating-point fields. Default: ``np.float32``.
+
+    nthreads: int or None, optional
+        Threads for decompressing, filtering and unpacking. Default: the number of
+        CPUs available, up to 32.
+
+    nthreads_io: int or None, optional
+        Threads reading the files, which is also the number of files read at once.
+        Default: the same as ``nthreads``.
+
+    Returns
+    -------
+    table: astropy.table.Table
+        ``meta`` holds the file headers; see :func:`read_asdf` for how the headers of
+        several files are stacked.
+    """
+    return _read_product('maplogs', fn, load, where, dtype, nthreads, nthreads_io)
+
+
+def read_subsamples(
+    fn, load=None, where=None, dtype=np.float32, nthreads=None, nthreads_io=None
+):
+    """
+    Read Aurora timeslice subsamples into an Astropy table.
+
+    A subsample holds the dark matter particles and the MAPs (multi-particle
+    aggregates) output at one epoch, as ``output_particle`` records; ``is_map`` tells
+    them apart.
+
+    Parameters
+    ----------
+    fn: str, path, or list of them
+        A ``timeslice_subsample`` file, a directory of them, a glob pattern, or a list
+        of these. Several files are read concurrently and concatenated (see
+        :func:`read_asdf`).
+
+    load: str, list of str, or None, optional
+        The fields to load, or ``'all'``. Default:
+        ``('pos', 'vel', 'is_map', 'mult')``.
+
+        - ``pos``, ``vel``: position (Mpc/h) and velocity (km/s), shape (N, 3)
+        - ``pid``: Lagrangian index, shape (N, 3) (undefined for MAPs)
+        - ``density``, ``vel_disp``
+        - ``is_map``
+        - ``mult``: multiplicity (MAPs; zero for particles)
+        - ``rel_vel``, ``rel_vel_healpix``: the magnitude of the MAP's velocity
+          relative to the local dark matter, and its direction as an Nside=4 NEST
+          HEALPix pixel (MAPs; zero for particles). See
+          :mod:`abacusnbody.data.output_particle`.
+
+    where: callable or None, optional
+        Keep only the rows for which this function returns true. Its parameter names
+        choose the fields it sees: any field above, with ``pos``, ``vel`` and ``pid``
+        split into ``x, y, z``, ``vx, vy, vz`` and ``pid_i, pid_j, pid_k``. It is
+        compiled by Numba and applied before unpacking; see :func:`read_asdf` for
+        what it may contain. For example, the MAPs of at least 100 particles with
+        ``z < 0``::
+
+            t = read_subsamples(
+                fn, where=lambda is_map, mult, z: is_map & (mult >= 100) & (z < 0)
+            )
+
+    dtype: np.dtype, optional
+        The precision of floating-point fields. Default: ``np.float32``.
+
+    nthreads: int or None, optional
+        Threads for decompressing, filtering and unpacking. Default: the number of
+        CPUs available, up to 32.
+
+    nthreads_io: int or None, optional
+        Threads reading the files, which is also the number of files read at once.
+        Default: the same as ``nthreads``.
+
+    Returns
+    -------
+    table: astropy.table.Table
+        ``meta`` holds the file headers; see :func:`read_asdf` for how the headers of
+        several files are stacked.
+    """
+    return _read_product(
+        'timeslice_subsample', fn, load, where, dtype, nthreads, nthreads_io
+    )
+
+
+def read_lightcone_particles(
+    fn, load=None, where=None, dtype=np.float32, nthreads=None, nthreads_io=None
+):
+    """
+    Read Aurora light cone particles into an Astropy table.
+
+    These are the dark matter particles and MAPs recorded as they cross the light
+    cone, in the same ``output_particle`` records as the timeslice subsamples, so the
+    fields, defaults and arguments are those of :func:`read_subsamples`. ``fn`` names
+    ``lightcone_particle`` files (``LC*_rv.asdf``); from a directory or glob only those
+    are read, so a step directory, or all of ``lightcone/``, can be passed as is.
+    """
+    return _read_product(
+        'lightcone_particle', fn, load, where, dtype, nthreads, nthreads_io
+    )
+
+
+def read_lightcone_healpix(fn, load=None, where=None, nthreads=None, nthreads_io=None):
+    """
+    Read Aurora light cone HEALPix counts into an Astropy table.
+
+    Each row counts the particles in a voxel, a HEALPix pixel and a radial distance
+    bin. A voxel can occupy more than one row: rows with equal ``voxel_id`` are the
+    same voxel, and their counts add.
+
+    Parameters
+    ----------
+    fn: str, path, or list of them
+        A ``lightcone_healpix`` file (``LC*_heal.asdf``), a directory, a glob pattern,
+        or a list of these. From a directory or glob only the ``*_heal.asdf`` files are
+        read, so a step directory, or all of ``lightcone/``, can be passed as is.
+        Several files are read concurrently and concatenated (see :func:`read_asdf`).
+
+    load: str, list of str, or None, optional
+        The fields to load, or ``'all'``. Default: ``('pixel', 'count')``.
+
+        - ``pixel``: HEALPix pixel index, NEST ordering
+        - ``dist_bin``: radial bin, in 0.2 Mpc/h quanta, wrapping every 102.4 Mpc/h
+        - ``count``: number of particles
+        - ``voxel_id``: ``pixel`` and ``dist_bin`` packed together
+        - ``healstruct``: the raw 64-bit record. See :mod:`abacusnbody.data.healstruct`.
+
+    where: callable or None, optional
+        Keep only the rows for which this function returns true. Its parameter names
+        choose the fields it sees: any field above but ``healstruct``. It is compiled
+        by Numba and applied before unpacking; see :func:`read_asdf` for what it may
+        contain. For example, ``where=lambda count: count >= 2``.
+
+    nthreads: int or None, optional
+        Threads for decompressing, filtering and unpacking. Default: the number of
+        CPUs available, up to 32.
+
+    nthreads_io: int or None, optional
+        Threads reading the files, which is also the number of files read at once.
+        Default: the same as ``nthreads``.
+
+    Returns
+    -------
+    table: astropy.table.Table
+        ``meta`` holds the file headers; see :func:`read_asdf` for how the headers of
+        several files are stacked.
+    """
+    return _read_product(
+        'lightcone_healpix', fn, load, where, np.float32, nthreads, nthreads_io
+    )
+
+
+# a light cone step directory holds both products; the writer's file names tell them apart
+_PRODUCT_FILES = {
+    'lightcone_particle': '*_rv.asdf',
+    'lightcone_healpix': '*_heal.asdf',
+}
+
+
+def _read_product(colname, fn, load, where, dtype, nthreads, nthreads_io):
+    """What read_asdf does for Aurora files, with the product fixed."""
+    from ._aurora_reader import resolve_paths
+
+    paths, multi = resolve_paths(fn, _PRODUCT_FILES.get(colname))
+    infos, why = _aurora_file_infos(paths, colname, nthreads_io or nthreads)
+    if infos is None:
+        raise ValueError(f'cannot read {colname!r} data: {why}')
+    return _read_aurora(
+        paths, infos, multi, load, dtype, where, nthreads, nthreads_io, {}
+    )
 
 
 def _aurora_file_infos(paths, colname, nthreads):
@@ -322,6 +556,11 @@ def _read_asdf_file(fn, load, colname, dtype, verbose, kwargs, why):
                 raise ValueError(
                     f'Could not find any of {_colnames} in asdf file {fn}. Need to specify colname!'
                 )
+        elif colname not in af.tree[data_key]:
+            held = [cn for cn in _DEFAULT_LOAD if cn in af.tree[data_key]]
+            if held:
+                raise ValueError(f'{fn} holds {held[0]!r}, not {colname!r}')
+            raise ValueError(f'{fn} has no {colname!r} data column')
 
         if colname in BY_COLNAME:
             raise ValueError(

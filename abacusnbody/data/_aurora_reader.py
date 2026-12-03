@@ -21,6 +21,7 @@ all zeros, only in the offsets index), raise :class:`NotStreamable`, and the cal
 back to asdf.
 """
 
+import fnmatch
 import glob
 import os
 import queue
@@ -440,41 +441,50 @@ def read(
     return outs, rows
 
 
-def resolve_paths(fn):
+def resolve_paths(fn, name=None):
     """Expand ``fn`` to a list of files; also return whether it named several.
 
     A string with glob characters is a (non-recursive) glob unless it names an existing
     file. A directory means the ``*.asdf`` files directly inside it or, if it has none,
     those in its subdirectories (a simulation's ``maplogs/`` holds them in ``col*/``).
     Glob matches and list items are expanded the same way. Anything else (e.g. a file
-    object) passes through as is.
+    object) passes through as is. With ``name``, a pattern such as ``'*_rv.asdf'``, the
+    files that directories and globs contribute must match it; files named outright
+    need not.
     """
     if isinstance(fn, (str, os.PathLike)):
         s = os.fspath(fn)
         if glob.has_magic(s) and not os.path.exists(s):
-            matches = sorted(glob.glob(s))
+            matches = [
+                m
+                for m in sorted(glob.glob(s))
+                if name is None
+                or os.path.isdir(m)
+                or fnmatch.fnmatch(m, f'*{os.sep}{name}')
+            ]
             if not matches:
-                raise FileNotFoundError(f'no files match {s!r}')
-            return [p for m in matches for p in resolve_paths(m)[0]], True
+                also = f' and {name!r}' if name else ''
+                raise FileNotFoundError(f'no files match {s!r}{also}')
+            return [p for m in matches for p in resolve_paths(m, name)[0]], True
         if os.path.isdir(s):
-            return _asdf_files(s), True
+            return _asdf_files(s, name or '*.asdf'), True
         return [s], False
     if isinstance(fn, (list, tuple)):
-        paths = [p for item in fn for p in resolve_paths(item)[0]]
+        paths = [p for item in fn for p in resolve_paths(item, name)[0]]
         if not paths:
             raise FileNotFoundError('empty list of files')
         return paths, True
     return [fn], False
 
 
-def _asdf_files(d):
+def _asdf_files(d, name):
     # One level only: deeper, a simulation's subsamples/ would mix redshifts, which hold
     # the same product, so nothing downstream would object.
-    for pattern in ('*.asdf', os.path.join('*', '*.asdf')):
+    for pattern in (name, os.path.join('*', name)):
         paths = sorted(glob.glob(os.path.join(glob.escape(d), pattern)))
         if paths:
             return paths
-    raise FileNotFoundError(f'no .asdf files in directory {d!r} or its subdirectories')
+    raise FileNotFoundError(f'no {name} files in directory {d!r} or its subdirectories')
 
 
 _MISSING = object()

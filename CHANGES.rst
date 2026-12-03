@@ -18,6 +18,9 @@ Improvements
 - read_asdf: new ``where`` argument for Aurora formats, a function of field names
   that Numba compiles into a row filter applied before unpacking
 - maplogs: new ``redshift`` column, the redshift at the start of each node's timestep
+- data: new ``read_maplogs``, ``read_subsamples``, ``read_lightcone_particles``, and
+  ``read_lightcone_healpix`` functions read one Aurora product each, with only the
+  arguments that apply to it
 
 Fixes
 ~~~~~
