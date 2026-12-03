@@ -49,6 +49,11 @@ def test_read_float16():
     assert_column(t['pos'], want['pos'].astype(np.float16))
 
 
+def test_unknown_keywords_rejected():
+    with pytest.raises(TypeError, match='wher'):
+        read_asdf(MAPLOG, wher=lambda mult: mult > 0)
+
+
 def test_header_only_skips_the_data(monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError('read the data block')
