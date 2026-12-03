@@ -11,6 +11,8 @@ Improvements
 - asdf: implement Blosc2 (``bsc2``) compression
 - aurora: unpack maplogs, ``output_particle``, and HEALPix records with fused Numba
   kernels generated for the requested fields
+- read_asdf: stream Aurora files (maplogs, subsamples, light cones) chunk by chunk.
+  Peak memory now scales with the output.
 
 Fixes
 ~~~~~

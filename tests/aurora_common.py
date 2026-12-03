@@ -1,10 +1,51 @@
 """
-Shared helpers for the Aurora reader tests.
+Shared paths and helpers for the Aurora reader tests.
+
+The files in `Mini_Aurora/` are cut from a real simulation and laid out like the Abacus
+C++ writer's output (see `Mini_Aurora/make_mini_aurora.py`). Results are checked against
+`aurora_reference`, the NumPy decoders the generated kernels replaced, applied to records
+read through asdf.
 """
 
+from pathlib import Path
+
+import asdf
 import numpy as np
 
+import aurora_reference as ref
+
 from abacusnbody.data import _aurora_codegen
+
+MINI = Path(__file__).parent / 'Mini_Aurora'
+MAPLOG = MINI / 'maplogs/col000/maplog_z0.00_000_000.asdf'
+MAPLOG2 = MINI / 'maplogs/col000/maplog_z0.00_000_001.asdf'
+SUBSAMPLE = MINI / 'subsamples/z0.500/col000/particles_subP8_z0.500_000_000.asdf'
+LC_RV = MINI / 'lightcone/Step0657/LC00_0657_00_rv.asdf'
+LC_RV2 = MINI / 'lightcone/Step0658/LC00_0658_00_rv.asdf'
+LC_HEAL = MINI / 'lightcone/Step0657/LC00_0657_00_heal.asdf'
+FILES = [MAPLOG, MAPLOG2, SUBSAMPLE, LC_RV, LC_RV2, LC_HEAL]
+PACK9 = sorted(
+    (Path(__file__).parent / 'Mini_N64_L32/slices/z0.000/field_pack9').glob('*.asdf')
+)
+
+
+def raw_and_header(path):
+    """Records and merged header, read through asdf, independent of the new reader."""
+    with asdf.open(path, lazy_load=False, memmap=False) as af:
+        ((colname, data),) = af.tree['data'].items()
+        header = {}
+        for k in af.tree:
+            if k.startswith('header'):
+                for kk, vv in af.tree[k].items():
+                    header.setdefault(
+                        kk, np.asarray(vv) if hasattr(vv, 'shape') else vv
+                    )
+        return colname, np.asarray(data), header
+
+
+def reference_columns(path):
+    colname, raw, header = raw_and_header(path)
+    return colname, ref.BY_COLNAME[colname](raw), header
 
 
 def assert_column(got, want, name=''):
