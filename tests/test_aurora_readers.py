@@ -18,15 +18,16 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
+from abacusnbody.data import read_asdf
+from abacusnbody.data._aurora_layouts import MAPNODE, OUTPUT_PARTICLE
 from abacusnbody.data._healpix_nside4 import NPIX, NSIDE, rel_vel_healpix_lookup
 from abacusnbody.data.maplog import (
     NODE_FORMATION,
     NODE_LIGHTCONE,
     NODE_MERGER,
     NODE_TIMESLICE,
-    unpack_maplog,
 )
-from abacusnbody.data.output_particle import unpack_output_particle
+from aurora_common import MAPLOG, SUBSAMPLE, decode
 
 # ---------------------------------------------------------------------------
 # Row builders. These mirror output_particle::_pack and MapNode::pack_base.
@@ -221,7 +222,7 @@ def test_output_particle_dm_row():
     data = np.array(
         [_output_particle_row(pos_units=(131072, -262144, 0), pid=(7, 11, 13))]
     )
-    c = unpack_output_particle(data)
+    c = decode(OUTPUT_PARTICLE, data)
     npt.assert_allclose(c['pos'][0], [1.0, -2.0, 0.0])
     npt.assert_array_equal(c['pid'][0], [7, 11, 13])
     assert not c['is_map'][0]
@@ -233,7 +234,7 @@ def test_output_particle_dm_row():
 
 def test_output_particle_map_row():
     data = np.array([_output_particle_row(hpix=37, mult=1234, rel_vel_byte=0x40)])
-    c = unpack_output_particle(data)
+    c = decode(OUTPUT_PARTICLE, data)
     assert c['is_map'][0]
     assert c['mult'][0] == 1234
     assert c['rel_vel_healpix'][0] == 37
@@ -245,7 +246,7 @@ def test_output_particle_healpix_roundtrip(hpix):
     """Both ends of the pixel range, including 0 -- which is also the DM sentinel
     value, so it has to be distinguishable via is_map rather than by being nonzero."""
     data = np.array([_output_particle_row(hpix=hpix, mult=1)])
-    c = unpack_output_particle(data)
+    c = decode(OUTPUT_PARTICLE, data)
     assert c['is_map'][0]
     assert c['rel_vel_healpix'][0] == hpix
 
@@ -255,7 +256,7 @@ def test_output_particle_pid_k_below_map_band_is_dm(pid_k):
     """0xFF00 is the first MAP value; everything below it is a real Lagrangian
     index. 0xFEFF is the largest DM pid_k, and the most likely off-by-one."""
     data = np.array([_output_particle_row(pid=(1, 2, pid_k))])
-    c = unpack_output_particle(data)
+    c = decode(OUTPUT_PARTICLE, data)
     assert not c['is_map'][0]
     assert c['pid'][0, 2] == pid_k
 
@@ -264,7 +265,7 @@ def test_output_particle_pid_k_below_map_band_is_dm(pid_k):
 def test_output_particle_pid_k_in_map_band_is_map(pid_k):
     """The entire 0xFF00-0xFFFF band flags a MAP, including the legacy 0xFFFF."""
     data = np.array([_output_particle_row(pid=(1, 2, pid_k))])
-    c = unpack_output_particle(data)
+    c = decode(OUTPUT_PARTICLE, data)
     assert c['is_map'][0]
     assert c['rel_vel_healpix'][0] == (pid_k & 0xFF)
 
@@ -279,7 +280,7 @@ def test_output_particle_mixed_rows():
             _output_particle_row(hpix=0, mult=7, rel_vel_byte=0x20),
         ]
     )
-    c = unpack_output_particle(data)
+    c = decode(OUTPUT_PARTICLE, data)
     npt.assert_array_equal(c['is_map'], [False, True, False, True])
     npt.assert_array_equal(c['mult'], [0, 99, 0, 7])
     npt.assert_array_equal(c['rel_vel_healpix'], [0, 191, 0, 0])
@@ -291,21 +292,20 @@ def test_output_particle_field_selection():
     """rel_vel_healpix needs pid_k and is_map as intermediates; make sure asking
     for it alone still computes them."""
     data = np.array([_output_particle_row(hpix=42, mult=5)])
-    c = unpack_output_particle(data, fields=('rel_vel_healpix',))
+    c = decode(OUTPUT_PARTICLE, data, fields=('rel_vel_healpix',))
     assert set(c) == {'rel_vel_healpix'}
     assert c['rel_vel_healpix'][0] == 42
 
 
 def test_output_particle_rejects_unknown_field():
-    data = np.array([_output_particle_row(pid=(0, 0, 0))])
     with pytest.raises(ValueError, match='unknown fields'):
-        unpack_output_particle(data, fields=('vel_rel_healpix',))
+        read_asdf(SUBSAMPLE, load=('vel_rel_healpix',))
 
 
 def test_output_particle_direction_reconstruction():
     """The documented usage: magnitude times unit vector."""
     data = np.array([_output_particle_row(hpix=55, mult=3, rel_vel_byte=0x50)])
-    c = unpack_output_particle(data)
+    c = decode(OUTPUT_PARTICLE, data)
     v3 = c['rel_vel'][:, None] * rel_vel_healpix_lookup[c['rel_vel_healpix']]
     npt.assert_allclose(np.linalg.norm(v3, axis=1), c['rel_vel'], rtol=1e-5)
 
@@ -330,7 +330,7 @@ def test_maplog_timeslice_node():
             )
         ]
     )
-    c = unpack_maplog(data)
+    c = decode(MAPNODE, data)
     assert c['node_type'][0] == NODE_TIMESLICE
     assert c['timestep'][0] == 17
     assert c['mult'][0] == 5000
@@ -345,7 +345,7 @@ def test_maplog_lightcone_node():
     data = np.array(
         [_mapnode_row(NODE_LIGHTCONE, mult=12, hpix=7, lc_label=3, rel_vel_byte=0x40)]
     )
-    c = unpack_maplog(data)
+    c = decode(MAPNODE, data)
     assert c['node_type'][0] == NODE_LIGHTCONE
     assert c['mult'][0] == 12
     assert c['rel_vel_healpix'][0] == 7
@@ -356,7 +356,7 @@ def test_maplog_mult_masks_off_direction_byte():
     """The multiplicity word is shared. A full-24-bit count next to a nonzero
     direction byte is the case that a stale (unmasked) reader gets wrong."""
     data = np.array([_mapnode_row(NODE_TIMESLICE, mult=0xFFFFFF, hpix=0xFF)])
-    c = unpack_maplog(data)
+    c = decode(MAPNODE, data)
     assert c['mult'][0] == 0xFFFFFF
     assert c['rel_vel_healpix'][0] == 0xFF
 
@@ -366,7 +366,7 @@ def test_maplog_non_epoch_nodes_have_no_direction(node_type):
     """Formation and Merger nodes carry no relative velocity, so they must report
     no direction even if the byte were somehow set."""
     data = np.array([_mapnode_row(node_type, mult=42, hpix=99)])
-    c = unpack_maplog(data)
+    c = decode(MAPNODE, data)
     assert c['node_type'][0] == node_type
     assert c['mult'][0] == 42
     assert c['rel_vel_healpix'][0] == 0
@@ -375,13 +375,13 @@ def test_maplog_non_epoch_nodes_have_no_direction(node_type):
 
 def test_maplog_formation_node_pid():
     data = np.array([_mapnode_row(NODE_FORMATION, mult=1, pid=(11, 22, 33))])
-    c = unpack_maplog(data)
+    c = decode(MAPNODE, data)
     npt.assert_array_equal(c['pid'][0], [11, 22, 33])
 
 
 def test_maplog_merger_node_mult_sec():
     data = np.array([_mapnode_row(NODE_MERGER, mult=100, mult_sec=40)])
-    c = unpack_maplog(data)
+    c = decode(MAPNODE, data)
     assert c['mult'][0] == 100
     assert c['mult_sec'][0] == 40
 
@@ -395,7 +395,7 @@ def test_maplog_all_modalities_together():
             _mapnode_row(NODE_LIGHTCONE, mult=1000, hpix=190, lc_label=2),
         ]
     )
-    c = unpack_maplog(data)
+    c = decode(MAPNODE, data)
     npt.assert_array_equal(
         c['node_type'], [NODE_TIMESLICE, NODE_FORMATION, NODE_MERGER, NODE_LIGHTCONE]
     )
@@ -406,14 +406,13 @@ def test_maplog_all_modalities_together():
 def test_maplog_rejects_old_field_name():
     """`vel_rel` was renamed to `rel_vel` to match output_particle. Fail loudly
     rather than silently returning nothing for it."""
-    data = np.array([_mapnode_row(NODE_TIMESLICE)])
     with pytest.raises(ValueError, match='unknown fields'):
-        unpack_maplog(data, fields=('vel_rel',))
+        read_asdf(MAPLOG, load=('vel_rel',))
 
 
 def test_maplog_healpix_indices_are_in_range():
     """Anything the reader reports must be a usable index into the lookup table."""
     data = np.array([_mapnode_row(NODE_TIMESLICE, mult=1, hpix=h) for h in range(NPIX)])
-    c = unpack_maplog(data, fields=('rel_vel_healpix',))
+    c = decode(MAPNODE, data, fields=('rel_vel_healpix',))
     npt.assert_array_equal(c['rel_vel_healpix'], np.arange(NPIX))
     rel_vel_healpix_lookup[c['rel_vel_healpix']]  # must not raise
