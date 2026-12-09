@@ -9,10 +9,24 @@ The minimum Python version is 3.10.
 Improvements
 ~~~~~~~~~~~~
 - asdf: implement Blosc2 (``bsc2``) compression
+- aurora: unpack maplogs, ``output_particle``, and HEALPix records with fused Numba
+  kernels generated for the requested fields
+- read_asdf: stream Aurora files (maplogs, subsamples, light cones) chunk by chunk.
+  Peak memory now scales with the output.
+- read_asdf: accept a list of files, a directory, or a glob pattern, and stack the
+  file headers in ``meta``
+- read_asdf: new ``where`` argument for Aurora formats, a function of field names
+  that Numba compiles into a row filter applied before unpacking
+- maplogs: new ``redshift`` column, the redshift at the start of each node's timestep
+- aurora: new ``abacusnbody.data.aurora`` subpackage, whose ``read_maplogs``,
+  ``read_subsamples``, ``read_lightcone_particles``, and ``read_lightcone_healpix``
+  read one Aurora product each, with only the arguments that apply to it
 
 Fixes
 ~~~~~
 - HOD: fix reseed in NumPy 2 by updating ``parallel_numpy_rng`` dependency
+- read_asdf: raise ``TypeError`` for unknown keyword arguments instead of silently
+  ignoring them
 
 2.1.2 (2025-10-13)
 ------------------

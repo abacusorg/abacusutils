@@ -19,6 +19,22 @@ read_abacus module
    :undoc-members:
    :show-inheritance:
 
+aurora subpackage
+-----------------
+
+.. automodule:: abacusnbody.data.aurora
+   :members:
+   :show-inheritance:
+
+.. automodule:: abacusnbody.data.aurora.maplog
+   :members:
+
+.. automodule:: abacusnbody.data.aurora.output_particle
+   :members:
+
+.. automodule:: abacusnbody.data.aurora.healstruct
+   :members:
+
 bitpacked module
 ----------------
 

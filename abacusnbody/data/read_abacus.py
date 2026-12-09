@@ -12,13 +12,15 @@ in other modules (e.g. bitpacked); this interface mainly
 deals with the container formats and high-level logic of
 file names, Astropy tables, etc.
 
-Per-format unpacking is routed through a small registry
-(``_HANDLERS``) so adding a new format means writing one new
-unpack module and adding one entry here.
+Aurora formats (maplogs, subsamples, light cones) have their own
+readers in :mod:`abacusnbody.data.aurora`, and :func:`read_asdf` reads
+them too. Both use the streaming reader in
+:mod:`.aurora._reader`, which filters and unpacks chunk by chunk.
+Everything else goes through asdf, with per-format unpacking routed
+through a small registry (``_HANDLERS``).
 """
 
 # TODO: generator to iterate over files
-# TODO: load multiple files into concatenated table
 
 import warnings
 from os.path import basename
@@ -26,16 +28,17 @@ from os.path import basename
 import numpy as np
 from astropy.table import Table
 
+from .aurora._layouts import BY_COLNAME, DEFAULT_LOAD as _AURORA_DEFAULT_LOAD
 from .bitpacked import unpack_pids, unpack_rvint
-from .healstruct import LAYOUT as _HEALSTRUCT_LAYOUT, unpack_healstruct
-from .maplog import LAYOUT as _MAPLOG_LAYOUT, unpack_maplog
-from .output_particle import LAYOUT as _OUTPUT_PARTICLE_LAYOUT, unpack_output_particle
 from .pack9 import unpack_pack9
 
 __all__ = ['read_asdf']
 
 ASDF_DATA_KEY = 'data'
 ASDF_HEADER_KEY = 'header'
+# keyword arguments accepted besides the named parameters: asdf-level overrides, the pid
+# format's ppd, and the deprecated load_pos/load_vel
+_EXTRA_KWARGS = {'data_key', 'header_key', 'ppd', 'load_pos', 'load_vel'}
 
 
 _DEFAULT_LOAD = {
@@ -43,54 +46,55 @@ _DEFAULT_LOAD = {
     'pack9': ('pos', 'vel'),
     'pid': ('pid',),
     'packedpid': ('pid',),
-    'lightcone_particle': ('pos', 'vel', 'is_map', 'mult'),
-    'timeslice_subsample': ('pos', 'vel', 'is_map', 'mult'),
-    'lightcone_healpix': ('pixel', 'count'),
-    'maplogs': ('pos', 'vel', 'mult', 'control'),
+    **_AURORA_DEFAULT_LOAD,
 }
-# Note: rel_vel / rel_vel_healpix are not in the defaults above. They only mean
-# anything for MAPs, and a caller who wants them will ask (or pass load='all').
 
 
-def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwargs):
+def read_asdf(
+    fn,
+    load=None,
+    colname=None,
+    dtype=np.float32,
+    verbose=True,
+    where=None,
+    nthreads=None,
+    nthreads_io=None,
+    **kwargs,
+):
     """
-    Read an Abacus ASDF file.  The result will be returned in an Astropy table.
+    Read one or more Abacus ASDF files.  The result will be returned in an Astropy table.
+
+    For the AbacusAurora products, :mod:`abacusnbody.data.aurora` has a reader for
+    each, which is the recommended way to read them. ``read_asdf`` reads Aurora files
+    too, with the same ``load``, ``where``, ``nthreads`` and ``nthreads_io``.
 
     Parameters
     ----------
-    fn: str
-        The filename of the ASDF file to load
+    fn: str, path, or list of them
+        The file(s) to load. A string containing ``*``, ``?``, or ``[`` is a glob
+        pattern (not recursive). A directory means the ``*.asdf`` files directly inside
+        it or, if it has none, those in its subdirectories, so a simulation's
+        ``maplogs/`` reads every ``col*/``. A list may mix files, directories, and
+        patterns, and a pattern may match directories. Several files are read
+        concurrently and concatenated in sorted order (lists keep their own order). All
+        files must hold the same data column.
 
     load: str, list of str, or None, optional
         A list of columns to load. The default (``None``) is to load columns based on
         what's in the file. If the file contains positions and velocities, those will
         be loaded; if it contains PIDs, those will be loaded.
-        The special value ``'all'`` loads every field supported by this file's format.
+        The special value ``'all'`` loads every field stored by this file's format.
 
         For AbacusSummit formats (``rvint``, ``pack9``, ``pid``, ``packedpid``), the
         valid load keys are: ``'pos', 'vel', 'pid', 'lagr_pos', 'tagged', 'density',
         'lagr_idx', 'aux'``.
 
-        For Aurora ``output_particle`` / ``lightcone_particle``, the valid load keys
-        are: ``'pos', 'vel', 'pid', 'density', 'vel_disp', 'is_map', 'mult',
-        'rel_vel', 'rel_vel_healpix'``.
-
-        For Aurora ``lightcone_healpix``, the valid load keys are:
-        ``'pixel', 'dist_bin', 'count', 'healstruct', 'voxel_id'``.
-
-        For Aurora ``maplogs``, the valid load keys are: ``'pos', 'vel',
-        'mult', 'control', 'node_type', 'timestep', 'mult_sec', 'pid',
-        'density', 'vel_disp', 'length', 'rel_vel', 'rel_vel_healpix',
-        'lc_label'``.
-
-        ``rel_vel`` is a magnitude; ``rel_vel_healpix`` is the matching direction as
-        an Nside=4 NEST HEALPix pixel index. The 192 unit vectors are available as
-        ``table.meta['rel_vel_healpix_lookup']`` (written into the file header) or as
-        ``abacusnbody.data.output_particle.rel_vel_healpix_lookup``.
+        For Aurora formats, the fields are listed with each reader in
+        :mod:`abacusnbody.data.aurora`.
 
     colname: str or None, optional
         The internal column name in the ASDF file to load.  Probably one of ``'rvint'``,
-        ``'packedpid'``, ``'pid'``, ``'pack9'``, ``'output_particle'``,
+        ``'packedpid'``, ``'pid'``, ``'pack9'``, ``'timeslice_subsample'``,
         ``'lightcone_particle'``, ``'lightcone_healpix'``, or ``'maplogs'``.
         In most cases, the name can be automatically detected, which is the default
         behavior (``None``).
@@ -101,6 +105,18 @@ def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwa
 
     verbose: bool, optional
         Print informational messages. Default: True
+
+    where: callable or None, optional
+        Aurora formats only. Keep only the rows for which this function of field names
+        returns true; see :mod:`abacusnbody.data.aurora`.
+
+    nthreads: int or None, optional
+        Aurora formats only. Threads for decompressing, filtering and unpacking.
+        Default: the number of CPUs available, up to 32.
+
+    nthreads_io: int or None, optional
+        Aurora formats only. Threads reading the files, which is also the number of
+        files read at once. Default: the same as ``nthreads``.
 
     Returns
     -------
@@ -114,8 +130,61 @@ def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwa
         sections (Aurora), ``meta`` is a dict-of-dicts
         keyed by section name (e.g. ``'header_read'``,
         ``'header_write'``).
-    """
 
+        When ``fn`` names several files, the headers are stacked key by key: numeric
+        values become arrays with one entry per file (masked where a file lacks the
+        key), and other values become lists (``None`` where missing).
+        ``meta['files']`` lists the files, and rows ``file_offsets[i]`` up to
+        ``file_offsets[i + 1]`` of the table come from file ``i``, where
+        ``file_offsets = meta['file_offsets']``.
+    """
+    from .aurora import _dispatch, _reader as _aurora_reader
+
+    unknown = sorted(set(kwargs) - _EXTRA_KWARGS)
+    if unknown:
+        raise TypeError(
+            f'read_asdf() got unexpected keyword arguments: {", ".join(unknown)}'
+        )
+    paths, multi = _aurora_reader.resolve_paths(fn)
+
+    # explicit asdf-level keys ask for the generic asdf path
+    infos, why = None, 'data_key and header_key do not apply to Aurora files'
+    if not ({'data_key', 'header_key'} & set(kwargs)):
+        infos, why = _dispatch.file_infos(paths, colname, nthreads_io or nthreads)
+    if infos is not None:
+        load = _resolve_columns(infos[0].colname, load, kwargs)
+        return _dispatch.read(
+            paths, infos, multi, load, dtype, where, nthreads, nthreads_io
+        )
+
+    if where is not None:
+        raise ValueError(
+            '`where` is only supported for Aurora formats (maplogs, subsamples, light '
+            'cones) stored as a single bsc2 block'
+        )
+    tables = [
+        _read_asdf_file(p, load, colname, dtype, verbose, dict(kwargs), why)
+        for p in paths
+    ]
+    if not multi:
+        return tables[0]
+
+    from astropy.table import vstack
+
+    metas = [t.meta for t in tables]
+    rows = [len(t) for t in tables]
+    for t in tables:
+        t.meta = {}
+    table = vstack(tables, join_type='exact')
+    table.meta = _aurora_reader.stack_headers(metas)
+    table.meta['files'] = list(paths)
+    table.meta['file_offsets'] = np.concatenate([[0], np.cumsum(rows)]).astype(np.int64)
+    return table
+
+
+def _read_asdf_file(fn, load, colname, dtype, verbose, kwargs, why):
+    """Read one file through asdf: AbacusSummit formats. Aurora data is an error that
+    reports ``why`` the streaming reader could not read the file."""
     import asdf
 
     try:
@@ -150,6 +219,17 @@ def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwa
                 raise ValueError(
                     f'Could not find any of {_colnames} in asdf file {fn}. Need to specify colname!'
                 )
+        elif colname not in af.tree[data_key]:
+            held = [cn for cn in _DEFAULT_LOAD if cn in af.tree[data_key]]
+            if held:
+                raise ValueError(f'{fn} holds {held[0]!r}, not {colname!r}')
+            raise ValueError(f'{fn} has no {colname!r} data column')
+
+        if colname in BY_COLNAME:
+            raise ValueError(
+                f'cannot read {colname!r} data: {why}; asdf.open can still read the '
+                'raw records'
+            )
 
         # determine what fields to unpack
         load = _resolve_columns(colname, load, kwargs)
@@ -269,61 +349,11 @@ def _handle_pid(data, header, load, dtype, *, ppd=None, **_unused):
     return cols, len(data)
 
 
-_OUTPUT_PARTICLE_LAYOUT_KEYS = {
-    'lightcone_particle': 'LightconeParticleLayout',
-    'timeslice_subsample': 'TimesliceSubsampleLayout',
-}
-
-
-def _handle_output_particle(data, header, load, dtype, *, colname, **_unused):
-    layout_key = _OUTPUT_PARTICLE_LAYOUT_KEYS[colname]
-    layout = header.get(layout_key)
-    if layout is not None and layout != _OUTPUT_PARTICLE_LAYOUT:
-        raise ValueError(
-            f'{layout_key} {layout!r} in file does not match the only '
-            f'layout this reader supports ({_OUTPUT_PARTICLE_LAYOUT!r})'
-        )
-    fields = None if load == 'all' else load
-    cols = unpack_output_particle(data, fields=fields, float_dtype=dtype)
-    return cols, len(data)
-
-
-def _handle_healstruct(data, header, load, dtype, **_unused):
-    layout = header.get('HealStructLayout')
-    if layout is not None and layout != _HEALSTRUCT_LAYOUT:
-        raise ValueError(
-            f'HealStructLayout {layout!r} in file does not match the only '
-            f'layout this reader supports ({_HEALSTRUCT_LAYOUT!r})'
-        )
-    fields = None if load == 'all' else load
-    cols = unpack_healstruct(data, fields=fields)
-    return cols, len(data)
-
-
-def _handle_maplog(data, header, load, dtype, **_unused):
-    # Files written before the multiplicity word was split (count in the low 24 bits,
-    # rel_vel_healpix in the top byte) carry no MapLogLayout key at all. Those predate
-    # the split, so an absent key is accepted; a present-but-different one is not.
-    layout = header.get('MapLogLayout')
-    if layout is not None and layout != _MAPLOG_LAYOUT:
-        raise ValueError(
-            f'MapLogLayout {layout!r} in file does not match the only '
-            f'layout this reader supports ({_MAPLOG_LAYOUT!r})'
-        )
-    fields = None if load == 'all' else load
-    cols = unpack_maplog(data, fields=fields, float_dtype=dtype)
-    return cols, len(data)
-
-
 _HANDLERS = {
     'rvint': _handle_rvint,
     'pack9': _handle_pack9,
     'pid': _handle_pid,
     'packedpid': _handle_pid,
-    'lightcone_particle': _handle_output_particle,
-    'timeslice_subsample': _handle_output_particle,
-    'lightcone_healpix': _handle_healstruct,
-    'maplogs': _handle_maplog,
 }
 
 
