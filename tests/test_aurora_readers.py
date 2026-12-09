@@ -18,15 +18,15 @@ import numpy as np
 import numpy.testing as npt
 import pytest
 
-from abacusnbody.data._healpix_nside4 import NPIX, NSIDE, rel_vel_healpix_lookup
-from abacusnbody.data.maplog import (
+from abacusnbody.data.aurora._healpix_nside4 import NPIX, NSIDE, rel_vel_healpix_lookup
+from abacusnbody.data.aurora.maplog import (
     NODE_FORMATION,
     NODE_LIGHTCONE,
     NODE_MERGER,
     NODE_TIMESLICE,
     unpack_maplog,
 )
-from abacusnbody.data.output_particle import unpack_output_particle
+from abacusnbody.data.aurora.output_particle import unpack_output_particle
 
 # ---------------------------------------------------------------------------
 # Row builders. These mirror output_particle::_pack and MapNode::pack_base.

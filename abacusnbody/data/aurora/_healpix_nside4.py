@@ -4,7 +4,7 @@ The 192 Nside=4 NEST HEALPix pixel-center unit vectors.
 Abacus stores the *direction* of a MAP's velocity relative to the mean local dark
 matter as an Nside=4 NEST HEALPix pixel index -- 192 pixels, so one byte. This
 table inverts that index. It appears as ``rel_vel_healpix`` in both
-:mod:`abacusnbody.data.output_particle` and :mod:`abacusnbody.data.maplog`, each
+:mod:`abacusnbody.data.aurora.output_particle` and :mod:`abacusnbody.data.aurora.maplog`, each
 of which re-exports ``rel_vel_healpix_lookup`` from here.
 
 Abacus also writes this exact table into every ASDF header as the

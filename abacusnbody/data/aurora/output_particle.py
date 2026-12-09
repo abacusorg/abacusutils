@@ -25,7 +25,7 @@ MAPs as moving with the DM halo rather than with the MAP itself, which is a
 statistical correction, and a near-random direction would not compress anyway.
 Multiply the unit vector for that pixel by ``rel_vel`` to recover the vector::
 
-    from abacusnbody.data.output_particle import rel_vel_healpix_lookup
+    from abacusnbody.data.aurora.output_particle import rel_vel_healpix_lookup
 
     v3 = t['rel_vel'][:, None] * rel_vel_healpix_lookup[t['rel_vel_healpix']]
 
@@ -39,7 +39,7 @@ rather than calling :func:`unpack_output_particle` directly.
 
 import numpy as np
 
-from ._aurora_encodings import _unpack_ufloat8_35, _unpack_ufloat8_44, _unpack_vect32
+from ._encodings import _unpack_ufloat8_35, _unpack_ufloat8_44, _unpack_vect32
 from ._healpix_nside4 import rel_vel_healpix_lookup
 
 __all__ = ['unpack_output_particle', 'LAYOUT', 'rel_vel_healpix_lookup']

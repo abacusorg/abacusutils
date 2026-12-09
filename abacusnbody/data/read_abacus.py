@@ -27,9 +27,12 @@ import numpy as np
 from astropy.table import Table
 
 from .bitpacked import unpack_pids, unpack_rvint
-from .healstruct import LAYOUT as _HEALSTRUCT_LAYOUT, unpack_healstruct
-from .maplog import LAYOUT as _MAPLOG_LAYOUT, unpack_maplog
-from .output_particle import LAYOUT as _OUTPUT_PARTICLE_LAYOUT, unpack_output_particle
+from .aurora.healstruct import LAYOUT as _HEALSTRUCT_LAYOUT, unpack_healstruct
+from .aurora.maplog import LAYOUT as _MAPLOG_LAYOUT, unpack_maplog
+from .aurora.output_particle import (
+    LAYOUT as _OUTPUT_PARTICLE_LAYOUT,
+    unpack_output_particle,
+)
 from .pack9 import unpack_pack9
 
 __all__ = ['read_asdf']
@@ -86,7 +89,7 @@ def read_asdf(fn, load=None, colname=None, dtype=np.float32, verbose=True, **kwa
         ``rel_vel`` is a magnitude; ``rel_vel_healpix`` is the matching direction as
         an Nside=4 NEST HEALPix pixel index. The 192 unit vectors are available as
         ``table.meta['rel_vel_healpix_lookup']`` (written into the file header) or as
-        ``abacusnbody.data.output_particle.rel_vel_healpix_lookup``.
+        ``abacusnbody.data.aurora.output_particle.rel_vel_healpix_lookup``.
 
     colname: str or None, optional
         The internal column name in the ASDF file to load.  Probably one of ``'rvint'``,

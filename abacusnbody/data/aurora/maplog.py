@@ -21,12 +21,12 @@ occupies the top byte of the multiplicity word, so ``mult`` is the low 24 bits o
 that word rather than all 32. Multiply the unit vector for the pixel by
 ``rel_vel`` to recover the vector::
 
-    from abacusnbody.data.maplog import rel_vel_healpix_lookup
+    from abacusnbody.data.aurora.maplog import rel_vel_healpix_lookup
 
     v3 = t['rel_vel'][:, None] * rel_vel_healpix_lookup[t['rel_vel_healpix']]
 
 Both are zero for FORMATION and MERGER nodes. See
-:mod:`abacusnbody.data.output_particle` for the same pair of fields on the
+:mod:`abacusnbody.data.aurora.output_particle` for the same pair of fields on the
 particle outputs.
 
 The C++ source-of-truth is ``maplog.cc`` / ``vect32.cc`` in the Abacus
@@ -40,7 +40,7 @@ Most users will access this through
 
 import numpy as np
 
-from ._aurora_encodings import (
+from ._encodings import (
     _check_int_range,
     _unpack_ufloat8_35,
     _unpack_ufloat8_44,
