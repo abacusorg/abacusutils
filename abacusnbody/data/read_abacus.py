@@ -108,7 +108,7 @@ def read_asdf(
 
     where: callable or None, optional
         Aurora formats only. Keep only the rows for which this function of field names
-        returns true; see :mod:`abacusnbody.data.aurora`.
+        returns true; see :ref:`aurora:Selecting rows`.
 
     nthreads: int or None, optional
         Aurora formats only. Threads for decompressing, filtering and unpacking.

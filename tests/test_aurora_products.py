@@ -131,9 +131,13 @@ def test_signatures():
     ]
 
 
-def test_common_constants_are_reexported():
+def test_node_types_match_abacus():
     from abacusnbody.data import aurora
-    from abacusnbody.data.aurora import maplog, output_particle
 
-    assert aurora.NODE_TIMESLICE == maplog.NODE_TIMESLICE
-    assert aurora.rel_vel_healpix_lookup is output_particle.rel_vel_healpix_lookup
+    # the #defines in Abacus's maplog.cpp
+    assert (
+        aurora.NODE_FORMATION,
+        aurora.NODE_MERGER,
+        aurora.NODE_LIGHTCONE,
+        aurora.NODE_TIMESLICE,
+    ) == (0, 1, 2, 3)

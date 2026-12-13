@@ -22,18 +22,7 @@ read_abacus module
 aurora subpackage
 -----------------
 
-.. automodule:: abacusnbody.data.aurora
-   :members:
-   :show-inheritance:
-
-.. automodule:: abacusnbody.data.aurora.maplog
-   :members:
-
-.. automodule:: abacusnbody.data.aurora.output_particle
-   :members:
-
-.. automodule:: abacusnbody.data.aurora.healstruct
-   :members:
+See the :doc:`aurora` page.
 
 bitpacked module
 ----------------

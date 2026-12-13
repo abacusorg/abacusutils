@@ -8,7 +8,7 @@ import pytest
 import aurora_reference as ref
 from abacusnbody.data.aurora import _codegen
 from abacusnbody.data.aurora._layouts import HEALSTRUCT, MAPNODE, OUTPUT_PARTICLE
-from abacusnbody.data.aurora.maplog import NODE_MERGER
+from abacusnbody.data.aurora import NODE_MERGER
 from aurora_common import assert_column, decode, random_records
 
 

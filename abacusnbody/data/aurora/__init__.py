@@ -8,59 +8,15 @@ Readers for the AbacusAurora data products, one per product:
 - :func:`read_lightcone_healpix`: light cone HEALPix counts
   (``lightcone/Step*/LC*_heal.asdf``)
 
-Each returns an Astropy table, and raises if the files hold another product. The record
-layouts are described in :mod:`.maplog`, :mod:`.output_particle`, and
-:mod:`.healstruct`; the constants used most often (``NODE_FORMATION``,
-``NODE_MERGER``, ``NODE_LIGHTCONE``, ``NODE_TIMESLICE``, and
-``rel_vel_healpix_lookup``) are available here too.
-:func:`abacusnbody.data.read_abacus.read_asdf` reads these files too, along with the
-AbacusSummit formats.
-
-**Files.** ``fn`` may be a file, a list of files, a directory, or a glob pattern (not
-recursive). A directory means the ``*.asdf`` files directly inside it or, if it has
-none, those in its subdirectories, so a simulation's ``maplogs/`` reads every
-``col*/``; a pattern may match directories. Several files are read concurrently and
-concatenated in sorted order (lists keep their own order). A light cone step directory
-holds both light cone products, so from a directory or glob each light cone reader
-takes only its own files.
-
-**Metadata.** ``table.meta`` holds the file's header sections. For several files, the
-headers are stacked key by key: numeric values become arrays with one entry per file
-(masked where a file lacks the key), and other values become lists (``None`` where
-missing). ``meta['files']`` lists the files, and rows ``file_offsets[i]`` up to
-``file_offsets[i + 1]`` come from file ``i``, where
-``file_offsets = meta['file_offsets']``.
-
-**Selecting rows.** ``where`` is a function of field names that returns whether to
-keep a row. Its parameter names choose the fields it sees, with vector fields split
-into components: ``x, y, z`` (``pos``), ``vx, vy, vz`` (``vel``), and
-``pid_i, pid_j, pid_k`` (``pid``). It is called once per row with scalar arguments,
-compiled by Numba, and applied to the packed records before anything is unpacked, so
-only the rows kept are decoded, and fields used only for the selection need not be
-loaded.
-
-Use ``&``, ``|``, ``~``, comparisons, and arithmetic (division by zero gives inf or
-nan, as in NumPy). Variables it refers to are frozen when it is compiled, and helper
-functions it calls must be decorated with ``numba.njit``. If Numba cannot compile it,
-a warning is issued and it is evaluated on NumPy arrays instead, which is slower.
-
-Numba mixes float types differently from NumPy. It compares a float32 field with a
-Python float such as ``0.3`` in float64, whereas NumPy rounds ``0.3`` to float32 to
-compare it with a float32 column. So a row whose value is exactly ``np.float32(0.3)``,
-such as every node of a step starting at redshift 0.3, passes ``redshift > 0.3`` in
-``where`` but fails ``t['redshift'] > 0.3`` on the loaded table. With float32
-``dtype``, write ``redshift > np.float32(0.3)`` in ``where`` to get NumPy's result. The
-NumPy fallback follows NumPy's rules.
-
-``where`` suits selective filters: the rows kept are held in packed form until every
-file has been scanned, so that the output can be allocated once, at its final size. A
-filter that keeps most rows needs memory for those packed rows on top of the output.
+Each returns an Astropy table. The guide to the products, their fields, ``where``, and
+how the readers use threads and memory is at
+https://abacusutils.readthedocs.io/en/latest/aurora.html.
 """
 
 import numpy as np
 
 from ._healpix_nside4 import rel_vel_healpix_lookup
-from .maplog import NODE_FORMATION, NODE_LIGHTCONE, NODE_MERGER, NODE_TIMESLICE
+from ._layouts import NODE_FORMATION, NODE_LIGHTCONE, NODE_MERGER, NODE_TIMESLICE
 
 __all__ = [
     'read_maplogs',
@@ -83,14 +39,15 @@ def read_maplogs(
 
     A MAP log holds one ``MapNode`` record per event in the life of a MAP: its
     formation, a merger, a light cone crossing, or a timeslice output. ``node_type``
-    tells them apart (compare it with the ``NODE_*`` constants in
-    :mod:`abacusnbody.data.aurora.maplog`), and fields that do not apply to a node are zero.
+    tells them apart (compare it with ``NODE_FORMATION``, ``NODE_MERGER``,
+    ``NODE_LIGHTCONE`` and ``NODE_TIMESLICE``), and fields that do not apply to a node
+    are zero. See :ref:`aurora:MAP logs`.
 
     Parameters
     ----------
     fn: str, path, or list of them
         A ``maplogs`` file, a directory of them, a glob pattern, or a list of these.
-        Several files are read concurrently and concatenated (see the module docs).
+        Several files are read concurrently and concatenated; see :ref:`aurora:Paths`.
 
     load: str, list of str, or None, optional
         The fields to load, or ``'all'`` for every field but ``redshift``. Default:
@@ -111,8 +68,8 @@ def read_maplogs(
         Keep only the rows for which this function returns true. Its parameter names
         choose the fields it sees: any field above, with ``pos``, ``vel`` and ``pid``
         split into ``x, y, z``, ``vx, vy, vz`` and ``pid_i, pid_j, pid_k``. It is
-        compiled by Numba and applied before unpacking; see the module docs for
-        what it may contain. For example, the MAPs of at least 200 particles in the
+        compiled by Numba and applied before unpacking; see :ref:`aurora:Selecting rows`
+        for what it may contain. For example, the MAPs of at least 200 particles in the
         timeslice at step 800::
 
             from abacusnbody.data.aurora import NODE_TIMESLICE
@@ -138,8 +95,8 @@ def read_maplogs(
     Returns
     -------
     table: astropy.table.Table
-        ``meta`` holds the file headers; see the module docs for how the headers of
-        several files are stacked.
+        ``meta`` holds the file headers; see :ref:`aurora:Metadata` for how the
+        headers of several files are stacked.
     """
     return _read_product('maplogs', fn, load, where, dtype, nthreads, nthreads_io)
 
@@ -157,8 +114,8 @@ def read_subsamples(
     ----------
     fn: str, path, or list of them
         A ``timeslice_subsample`` file, a directory of them, a glob pattern, or a list
-        of these. Several files are read concurrently and concatenated (see the
-        module docs).
+        of these. Several files are read concurrently and concatenated; see
+        :ref:`aurora:Paths`.
 
     load: str, list of str, or None, optional
         The fields to load, or ``'all'``. Default:
@@ -172,14 +129,14 @@ def read_subsamples(
         - ``rel_vel``, ``rel_vel_healpix``: the magnitude of the MAP's velocity
           relative to the local dark matter, and its direction as an Nside=4 NEST
           HEALPix pixel (MAPs; zero for particles). See
-          :mod:`abacusnbody.data.aurora.output_particle`.
+          :ref:`aurora:Relative velocities of MAPs`.
 
     where: callable or None, optional
         Keep only the rows for which this function returns true. Its parameter names
         choose the fields it sees: any field above, with ``pos``, ``vel`` and ``pid``
         split into ``x, y, z``, ``vx, vy, vz`` and ``pid_i, pid_j, pid_k``. It is
-        compiled by Numba and applied before unpacking; see the module docs for
-        what it may contain. For example, the MAPs of at least 100 particles with
+        compiled by Numba and applied before unpacking; see :ref:`aurora:Selecting rows`
+        for what it may contain. For example, the MAPs of at least 100 particles with
         ``z < 0``::
 
             t = read_subsamples(
@@ -200,8 +157,8 @@ def read_subsamples(
     Returns
     -------
     table: astropy.table.Table
-        ``meta`` holds the file headers; see the module docs for how the headers of
-        several files are stacked.
+        ``meta`` holds the file headers; see :ref:`aurora:Metadata` for how the
+        headers of several files are stacked.
     """
     return _read_product(
         'timeslice_subsample', fn, load, where, dtype, nthreads, nthreads_io
@@ -229,9 +186,10 @@ def read_lightcone_healpix(fn, load=None, where=None, nthreads=None, nthreads_io
     """
     Read Aurora light cone HEALPix counts into an Astropy table.
 
-    Each row counts the particles in a voxel, a HEALPix pixel and a radial distance
-    bin. A voxel can occupy more than one row: rows with equal ``voxel_id`` are the
-    same voxel, and their counts add.
+    Each row counts the dark matter particles in a voxel, a HEALPix pixel and a radial
+    distance bin, whose density exceeds the header's ``LCHealpixDensMin`` (see
+    :ref:`aurora:Light cone HEALPix counts`). A voxel can occupy more than one row:
+    rows with equal ``voxel_id`` are the same voxel, and their counts add.
 
     Parameters
     ----------
@@ -239,7 +197,7 @@ def read_lightcone_healpix(fn, load=None, where=None, nthreads=None, nthreads_io
         A ``lightcone_healpix`` file (``LC*_heal.asdf``), a directory, a glob pattern,
         or a list of these. From a directory or glob only the ``*_heal.asdf`` files are
         read, so a step directory, or all of ``lightcone/``, can be passed as is.
-        Several files are read concurrently and concatenated (see the module docs).
+        Several files are read concurrently and concatenated; see :ref:`aurora:Paths`.
 
     load: str, list of str, or None, optional
         The fields to load, or ``'all'``. Default: ``('pixel', 'count')``.
@@ -248,13 +206,13 @@ def read_lightcone_healpix(fn, load=None, where=None, nthreads=None, nthreads_io
         - ``dist_bin``: radial bin, in 0.2 Mpc/h quanta, wrapping every 102.4 Mpc/h
         - ``count``: number of particles
         - ``voxel_id``: ``pixel`` and ``dist_bin`` packed together
-        - ``healstruct``: the raw 64-bit record. See :mod:`abacusnbody.data.aurora.healstruct`.
+        - ``healstruct``: the raw 64-bit record
 
     where: callable or None, optional
         Keep only the rows for which this function returns true. Its parameter names
         choose the fields it sees: any field above but ``healstruct``. It is compiled
-        by Numba and applied before unpacking; see the module docs for what it may
-        contain. For example, ``where=lambda count: count >= 2``.
+        by Numba and applied before unpacking; see :ref:`aurora:Selecting rows` for what
+        it may contain. For example, ``where=lambda count: count >= 2``.
 
     nthreads: int or None, optional
         Threads for decompressing, filtering and unpacking. Default: the number of
@@ -267,8 +225,8 @@ def read_lightcone_healpix(fn, load=None, where=None, nthreads=None, nthreads_io
     Returns
     -------
     table: astropy.table.Table
-        ``meta`` holds the file headers; see the module docs for how the headers of
-        several files are stacked.
+        ``meta`` holds the file headers; see :ref:`aurora:Metadata` for how the
+        headers of several files are stacked.
     """
     return _read_product(
         'lightcone_healpix', fn, load, where, np.float32, nthreads, nthreads_io

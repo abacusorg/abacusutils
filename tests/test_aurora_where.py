@@ -11,7 +11,7 @@ import pytest
 
 from abacusnbody.data import read_asdf
 from abacusnbody.data.aurora._layouts import BY_COLNAME
-from abacusnbody.data.aurora.maplog import NODE_FORMATION, NODE_TIMESLICE
+from abacusnbody.data.aurora import NODE_FORMATION, NODE_TIMESLICE
 from aurora_common import (
     LC_HEAL,
     LC_RV,

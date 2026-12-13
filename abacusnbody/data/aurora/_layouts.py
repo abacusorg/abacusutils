@@ -11,6 +11,12 @@ Expressions may index the lookup tables in :data:`LUTS` and the per-file arrays 
 kernels as arguments. The kernels load each word as ``int64``, so integer arithmetic
 stays in ``int64``: with ``uint32`` words, Numba would type ``w >> k`` as ``uint64`` and
 turn expressions mixing it with ``int64`` into ``float64``.
+
+The C++ definitions in the Abacus source are authoritative: ``MapNode`` in
+``src/DataModel/maplog.cpp`` (velocities in ``vect32.cc``), ``output_particle`` in
+``src/DataModel/output_particle.cpp``, and ``HealStruct`` in
+``src/Output/LightCones.cpp``. ``scripts/aurora/dje-maplogs.py`` is a reference NumPy
+unpacker for ``MapNode``.
 """
 
 from dataclasses import dataclass, field as dc_field
@@ -98,6 +104,12 @@ def _scalar(words, expr, dtype, name):
 # flex1 (high 16 bits); word 5 is flex2. Fields that a node type does not carry are 0.
 # --------------------------------------------------------------------------------------
 
+# node_type values: the #defines in maplog.cpp
+NODE_FORMATION = 0
+NODE_MERGER = 1
+NODE_LIGHTCONE = 2
+NODE_TIMESLICE = 3
+
 _NT = '(w4 & 3)'
 # 21-bit positions centered at 2^20, 128 quanta per Mpc/h, packed z | y << 21 | x << 42
 _MAPPOS = 'np.float32(np.int64({}) - 1048576) * np.float32(0.0078125)'
@@ -111,6 +123,8 @@ def _step_to_z(header, float_dtype):
     return z
 
 
+# mapnode_24b, the first MapLogLayout, gave the multiplicity word's top byte to
+# rel_vel_healpix. Older files, which lack the key, leave that byte zero.
 MAPNODE = Layout(
     name='mapnode_24b',
     nwords=6,
@@ -196,6 +210,8 @@ _MAP = '((w5 & 0xFF00) == 0xFF00)'
 # int32 positions in units of 2^-17 Mpc/h: 1/64 Mpc/h quanta shifted up by 11 bits
 _OPPOS = 'np.float32(np.int32({})) * np.float32(7.62939453125e-06)'
 
+# Revision "b" widened the MAP flag from pid_k == 0xFFFF to 0xFF00-0xFFFF, freeing the
+# low byte for rel_vel_healpix; an older reader takes most MAPs for particles.
 OUTPUT_PARTICLE = Layout(
     name='output_particle_24b',
     nwords=6,
