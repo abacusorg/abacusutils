@@ -46,6 +46,21 @@ jobs:
             ./dist/*.whl
             ./dist/*.tar.gz
 
+  lock:
+    name: Check uv.lock
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - uses: astral-sh/setup-uv@v10.4.2
+      with:
+        version: latest-known
+        require-checksums: true
+
+    - name: Check that uv.lock matches pyproject.toml
+      run: uv lock --check
+
   tests:
     name: Tests
     # always run, but wait for build if publishing
