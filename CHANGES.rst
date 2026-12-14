@@ -27,6 +27,8 @@ Improvements
   simulation-level values before a read
 - docs: new AbacusAurora page, a guide to the Aurora products and their fields, and to
   how the readers use threads and memory
+- packaging: the ``test`` and ``docs`` extras are now dependency groups
+  (``pip install --group test``, with pip 25.1 or later), and ``uv.lock`` is committed
 
 Fixes
 ~~~~~

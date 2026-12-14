@@ -32,9 +32,8 @@ All the pip-installed functionality is pure-Python, using numba for any performa
 routines.  The command-line :doc:`pipes` functionality also becomes available after a
 pip install.
 
-Developers may wish to use:
-    * ``abacusutils[test]``: packages required to run the tests
-    * ``abacusutils[docs]``: to build the docs
+Developers can install the packages needed to run the tests and build the docs from a
+clone of the repository; see :ref:`installation:For Developers`.
 
 .. note::
     Previously, a custom fork of ASDF was required.  As of abacusutils 1.0.0,
@@ -73,6 +72,17 @@ set of "optional dependencies" called ``all``.
     run ``pip install -e .[all]`` in the repo.  Otherwise, you will have two
     copies of abacusutils: one cloned, and one installed via pip.
 
+The ``test`` and ``docs`` dependency groups hold the packages needed to run the tests
+and build the docs. With pip 25.1 or later, install them along with the package:
+
+::
+
+    $ pip install -e . --group test --group docs
+
+Or, with `uv <https://docs.astral.sh/uv/>`_, ``uv sync`` installs the package in editable
+mode with all its optional dependencies and the ``test`` group, at the versions pinned in
+``uv.lock``. Add ``--group docs`` for the docs.
+
 pre-commit
 ~~~~~~~~~~
 abacusutils uses `pre-commit <https://pre-commit.com/>`_ for linting.
@@ -93,10 +103,10 @@ pytest
 ~~~~~~
 The testing uses `pytest <https://pytest.org/>`_.  This runs as a check in
 GitHub Actions, so it's a good idea to run the tests locally before you push.
-Install the test dependencies with:
+Install the test dependencies with ``uv sync``, or with pip 25.1 or later:
 ::
 
-    $ pip install abacusutils[test]
+    $ pip install -e . --group test
 
 And run the tests with
 

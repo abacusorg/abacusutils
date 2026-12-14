@@ -95,7 +95,7 @@ jobs:
     - name: Install package from source
       if: ${{ env.PUBLISH != 'true' }}
       run: |
-        pip install -vU .[test]
+        pip install -vU . --group test
         make -C pipe_asdf
 
     - name: Fetch wheel
@@ -108,7 +108,7 @@ jobs:
     - name: Install package from wheel
       if: ${{ env.PUBLISH == 'true' }}
       run: |
-        pip install $(ls dist/*.whl)[test]
+        pip install $(ls dist/*.whl) --group test
 
     - name: Test Python with pytest
       run: |

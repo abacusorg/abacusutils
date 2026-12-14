@@ -57,19 +57,19 @@ all = [
     'dill',
     'click',
 ]
+
+[dependency-groups]
+test = [
+    'abacusutils[all]',
+    'pytest',
+]
 docs = [
     'sphinx >= 4.2',
     'sphinx-book-theme >= 0.3',
     'myst_nb >= 0.17.1',
 ]
-test = [
-    'abacusutils[all]',
-    'pytest',
-]
-
-[dependency-groups]
 dev = [
-    "abacusutils[test]",
+    {include-group = 'test'},
 ]
 
 [tool.setuptools]
