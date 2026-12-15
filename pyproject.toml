@@ -17,20 +17,21 @@ authors = [{name = "Daniel Eisenstein"},
            ]
 description = "Python code to read halo catalogs and other Abacus N-body data products"
 dependencies = [
-    'numpy>=1.16',
-    'blosc>=1.9.2',
-    'astropy>=4.0.0',
-    'scipy>=1.5.0',
-    'numba>=0.56',
+    'numpy>=2.0.0',
+    'blosc>=1.11.0',
+    'astropy>=6.1.0',
+    'scipy>=1.13.0',
+    'numba>=0.60.0',
     'asdf>=3.1.0',
-    'h5py',
-    'pyyaml',
-    'msgpack>=1',
+    'h5py>=3.11.0',
+    'pyyaml>=6.0',
+    'msgpack>=1.0.5',
     'parallel_numpy_rng>=0.2.0',
-    'asdf-astropy>=0.3',
+    'asdf-astropy>=0.6.0',
+    "blosc2>=4.2.0",
 ]
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 urls = {Repository = "https://github.com/abacusorg/abacusutils"}
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -56,19 +57,19 @@ all = [
     'dill',
     'click',
 ]
+
+[dependency-groups]
+test = [
+    'abacusutils[all]',
+    'pytest',
+]
 docs = [
     'sphinx >= 4.2',
     'sphinx-book-theme >= 0.3',
     'myst_nb >= 0.17.1',
 ]
-test = [
-    'abacusutils[all]',
-    'pytest',
-]
-
-[dependency-groups]
 dev = [
-    "abacusutils[test]",
+    {include-group = 'test'},
 ]
 
 [tool.setuptools]
@@ -96,6 +97,8 @@ docstring-code-format = true
 [tool.ruff.lint.per-file-ignores]
 # `abacusnbody.hod.GRAND_HOD` is a documented import path; renaming it would break users
 "abacusnbody/hod/GRAND_HOD.py" = ["N999"]
+# generates Numba kernel source from the layout tables and execs it
+"abacusnbody/data/aurora/_codegen.py" = ["S102"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

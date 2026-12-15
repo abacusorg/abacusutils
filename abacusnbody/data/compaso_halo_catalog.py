@@ -39,8 +39,7 @@ except Exception as e:
 
 
 # Default to 4 decompression threads, or fewer if fewer cores are available
-DEFAULT_BLOSC_THREADS = 4
-DEFAULT_BLOSC_THREADS = max(1, min(len(os.sched_getaffinity(0)), DEFAULT_BLOSC_THREADS))
+DEFAULT_BLOSC_THREADS = max(1, min(_asdf.ncpu_in_mask(), 4))
 
 _asdf.set_nthreads(DEFAULT_BLOSC_THREADS)
 

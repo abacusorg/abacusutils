@@ -29,6 +29,7 @@ and new features!
    :maxdepth: 2
    :caption: Main Modules
 
+   aurora
    compaso
    hod
    pipes

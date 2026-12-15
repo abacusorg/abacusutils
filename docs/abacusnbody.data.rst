@@ -19,6 +19,11 @@ read_abacus module
    :undoc-members:
    :show-inheritance:
 
+aurora subpackage
+-----------------
+
+See the :doc:`aurora` page.
+
 bitpacked module
 ----------------
 

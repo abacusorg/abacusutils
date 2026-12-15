@@ -4,24 +4,48 @@ Changelog
 Upcoming
 --------
 
-The minimum Python version is 3.10.
-
 Breaking Changes
 ~~~~~~~~~~~~~~~~
+- The minimum Python version is 3.11, and the minimum versions of astropy (6.1), scipy
+  (1.13), numba (0.60), h5py (3.11), asdf-astropy (0.6), blosc (1.11), msgpack (1.0.5)
+  and PyYAML (6.0) are raised to the oldest that work with it and with NumPy 2
+- read_asdf: raise ``TypeError`` for unknown keyword arguments instead of silently
+  ignoring them
+- packaging: the ``test`` and ``docs`` extras are now dependency groups
+  (``pip install --group test``, with pip 25.1 or later), and ``uv.lock`` is committed
 - Argument validation now raises ``TypeError`` rather than ``ValueError``: ``pimax`` and
   ``pi_bin_size`` in ``analysis.tpcf_corrfunc``, and ``rsd`` in ``GRAND_HOD.gen_gal_cat``
 - Errors that were raised as bare ``Exception`` now use specific types: the "Abacus ASDF
   extension not properly loaded" error is a ``RuntimeError``, and the redshift and shear
   validation errors in ``AbacusHOD`` and ``prepare_sim`` are ``ValueError``
 
+Improvements
+~~~~~~~~~~~~
+- asdf: implement Blosc2 (``bsc2``) compression
+- aurora: unpack maplogs, ``output_particle``, and HEALPix records with fused Numba
+  kernels generated for the requested fields
+- read_asdf: stream Aurora files (maplogs, subsamples, light cones) chunk by chunk.
+  Peak memory now scales with the output.
+- read_asdf: accept a list of files, a directory, or a glob pattern, and stack the
+  file headers in ``meta``
+- read_asdf: new ``where`` argument for Aurora formats, a function of field names
+  that Numba compiles into a row filter applied before unpacking
+- maplogs: new ``redshift`` column, the redshift at the start of each node's timestep
+- aurora: new ``abacusnbody.data.aurora`` subpackage, whose ``read_maplogs``,
+  ``read_subsamples``, ``read_lightcone_particles``, and ``read_lightcone_healpix``
+  read one Aurora product each, with only the arguments that apply to it
+- aurora: new ``timeslice_step``, the MAP log step that holds the timeslice requested
+  at a given redshift
+- aurora: new ``read_one_header``, the header of the first file a path names, for
+  simulation-level values before a read
+- docs: new AbacusAurora page, a guide to the Aurora products and their fields, and to
+  how the readers use threads and memory
+- Sequence defaults like ``poles=[0, 2, 4]`` are now tuples, so they can't be mutated by
+  the caller
+
 Fixes
 ~~~~~
 - HOD: fix reseed in NumPy 2 by updating ``parallel_numpy_rng`` dependency
-
-Improvements
-~~~~~~~~~~~~
-- Sequence defaults like ``poles=[0, 2, 4]`` are now tuples, so they can't be mutated by
-  the caller
 
 2.1.2 (2025-10-13)
 ------------------

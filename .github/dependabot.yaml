@@ -4,3 +4,15 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    # update uv.lock only, within the bounds in pyproject.toml
+    versioning-strategy: "lockfile-only"
+    cooldown:
+      default-days: 7
+    groups:
+      uv:
+        patterns:
+          - "*"
