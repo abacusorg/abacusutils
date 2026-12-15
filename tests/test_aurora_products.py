@@ -9,10 +9,12 @@ import pytest
 
 from abacusnbody.data import read_asdf
 from abacusnbody.data.aurora import (
+    NODE_TIMESLICE,
     read_lightcone_healpix,
     read_lightcone_particles,
     read_maplogs,
     read_subsamples,
+    timeslice_step,
 )
 from aurora_common import (
     LC_HEAL,
@@ -141,3 +143,41 @@ def test_node_types_match_abacus():
         aurora.NODE_LIGHTCONE,
         aurora.NODE_TIMESLICE,
     ) == (0, 1, 2, 3)
+
+
+def test_timeslice_step_finds_the_timeslice_nodes():
+    t = read_maplogs(MAPLOG, load=('node_type', 'timestep'))
+    have = np.unique(t['timestep'][t['node_type'] == NODE_TIMESLICE])
+    # the requested redshifts above 8 precede the first MAP in this file
+    zs = [z for z in t.meta['MapLogRedshifts'] if z < 8]
+    assert len(have) == len(zs) > 0
+    assert np.array_equal(sorted(timeslice_step(t.meta, z) for z in zs), have)
+
+
+def test_timeslice_step_takes_the_last_repeated_redshift():
+    meta = read_maplogs(MAPLOG, load=[]).meta
+    # a restart repeated z = 0.318651 at steps 901 and 902; 902 holds the nodes
+    assert meta['Step_to_Z'][901] == meta['Step_to_Z'][902] == 0.318651
+    assert timeslice_step(meta, 0.318651) == 902
+    # repeats are equal only to the header's 6 decimals
+    for repeat in (0.5, 0.5 + 1e-6, 0.5 - 1e-6):
+        assert timeslice_step({'Step_to_Z': [1.0, repeat, 0.5, 0.2]}, 0.5) == 2
+        assert timeslice_step({'Step_to_Z': [1.0, 0.5, repeat, 0.2]}, 0.5) == 2
+
+
+def test_timeslice_step_final_redshift_and_stacked_meta():
+    one = read_maplogs(MAPLOG, load=[]).meta
+    stacked = read_maplogs([MAPLOG, MAPLOG2], load=[]).meta
+    assert np.ndim(stacked['Step_to_Z']) == 2
+    last = len(one['Step_to_Z']) - 1
+    assert timeslice_step(one, 0.0) == timeslice_step(stacked, 0.0) == last
+    assert timeslice_step(stacked, 0.318651) == 902
+
+
+def test_timeslice_step_needs_a_maplog_header():
+    for meta in (
+        read_subsamples(SUBSAMPLE, load=[]).meta,
+        read_lightcone_particles(LC_RV, load=[]).meta,
+    ):
+        with pytest.raises(ValueError, match='Step_to_Z'):
+            timeslice_step(meta, 0.5)

@@ -345,8 +345,9 @@ multiplicity in ``mult_sec``:
     t = aurora.read_maplogs(
         fn, load=['node_type', 'timestep', 'mult', 'mult_sec', 'length']
     )
+    step = aurora.timeslice_step(t.meta, 0.5)
     heads = np.flatnonzero(
-        (t['node_type'] == aurora.NODE_TIMESLICE) & (t['timestep'] == 800)
+        (t['node_type'] == aurora.NODE_TIMESLICE) & (t['timestep'] == step)
     )
 
     i = heads[0]
@@ -373,6 +374,26 @@ in different simulations will correspond to different redshifts. And note that f
 ``TimeSliceRedshifts_Subsample``, the simulation foreshortens the timestep to land
 on exactly the output epoch, but this is not true for ``MapLogRedshifts``, so
 MAP log epochs may not line up exactly from sim to sim.
+
+To look up the step number corresponding to a redshift for a given simulation, use
+the :func:`~abacusnbody.data.aurora.timeslice_step` helper. It attempts to break ties
+in the same way that Abacus does:
+
+.. code-block:: python
+
+    fn = f'{sim}/maplogs/col000/maplog_z0.00_000_000.asdf'
+    step = aurora.timeslice_step(aurora.read_maplogs(fn, load=[]).meta, 0.5)
+
+    t = aurora.read_maplogs(
+        f'{sim}/maplogs/',
+        where=lambda node_type, timestep: (
+            (node_type == aurora.NODE_TIMESLICE) & (timestep == step)
+        ),
+    )
+
+For a redshift only in ``MapLogRedshifts``, it returns the step that starts nearest to
+it, where Abacus recorded the timeslice, so the nodes' ``redshift`` is near the requested
+one rather than equal to it.
 
 
 Subsamples and light cone particles
@@ -724,3 +745,5 @@ API
 .. autofunction:: read_lightcone_particles
 
 .. autofunction:: read_lightcone_healpix
+
+.. autofunction:: timeslice_step

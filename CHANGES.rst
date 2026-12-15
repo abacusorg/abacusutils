@@ -21,6 +21,8 @@ Improvements
 - aurora: new ``abacusnbody.data.aurora`` subpackage, whose ``read_maplogs``,
   ``read_subsamples``, ``read_lightcone_particles``, and ``read_lightcone_healpix``
   read one Aurora product each, with only the arguments that apply to it
+- aurora: new ``timeslice_step``, the MAP log step that holds the timeslice requested
+  at a given redshift
 - docs: new AbacusAurora page, a guide to the Aurora products and their fields, and to
   how the readers use threads and memory
 

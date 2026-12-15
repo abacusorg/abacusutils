@@ -23,6 +23,7 @@ __all__ = [
     'read_subsamples',
     'read_lightcone_particles',
     'read_lightcone_healpix',
+    'timeslice_step',
     'NODE_FORMATION',
     'NODE_MERGER',
     'NODE_LIGHTCONE',
@@ -99,6 +100,56 @@ def read_maplogs(
         headers of several files are stacked.
     """
     return _read_product('maplogs', fn, load, where, dtype, nthreads, nthreads_io)
+
+
+# Step_to_Z is written with 6 decimals, so entries for the same redshift can differ in the
+# last one.
+_STEP_Z_TOL = 2e-6
+
+
+def timeslice_step(meta, z):
+    """
+    The step whose ``NODE_TIMESLICE`` nodes are the MAP log timeslice at redshift ``z``.
+
+    The steps differ from simulation to simulation; see
+    :ref:`aurora:Timesteps and redshifts`.
+
+    Parameters
+    ----------
+    meta: dict
+        The ``meta`` of a table read with :func:`read_maplogs`, from one file or
+        several. Only MAP log headers have ``Step_to_Z``.
+
+    z: float
+        The redshift requested for the timeslice: an entry of the header's
+        ``MapLogRedshifts`` or ``TimeSliceRedshifts_Subsample``, or the final redshift.
+
+    Returns
+    -------
+    step: int
+        The timeslice's actual redshift is ``Step_to_Z[step]``, which the ``redshift``
+        field returns. It is ``z`` for the redshifts in
+        ``TimeSliceRedshifts_Subsample``, but only near ``z`` for those only in
+        ``MapLogRedshifts``.
+    """
+    if 'Step_to_Z' not in meta:
+        raise ValueError(
+            "meta has no 'Step_to_Z'; pass the meta of a MAP log table, since only MAP "
+            'log headers have it'
+        )
+    step_to_z = np.asarray(meta['Step_to_Z'], dtype=np.float64)
+    if step_to_z.ndim == 2:  # stacked from several files
+        if not (step_to_z == step_to_z[0]).all():
+            raise ValueError("the files' Step_to_Z differ")
+        step_to_z = step_to_z[0]
+
+    # Abacus does not shorten a step to land on a MapLogRedshifts entry; it records the
+    # timeslice at whichever of the two bracketing steps starts nearer in scale factor.
+    nearest = np.argmin(np.abs(1 / (1 + step_to_z) - 1 / (1 + z)))
+    # A restart's recovery step repeats the next step's redshift but makes no outputs,
+    # passing them on, so of repeated entries the last holds the nodes.
+    same = np.flatnonzero(np.abs(step_to_z - step_to_z[nearest]) <= _STEP_Z_TOL)
+    return int(same[-1])
 
 
 def read_subsamples(
