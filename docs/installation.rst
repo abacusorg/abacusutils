@@ -5,8 +5,7 @@ Installation
 
 Requirements
 ------------
-abacusutils should work with Python 3.8-3.11 (and possibly earlier versions, too)
-on all mainstream Linux distributions.
+abacusutils supports Python 3.11 and later on all mainstream Linux distributions.
 MacOS support should be possible, but is presently not working and help would be
 needed to finish adding Mac support (see
 `this PR <https://github.com/abacusorg/abacusutils/pull/59>`_).

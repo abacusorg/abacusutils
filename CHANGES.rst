@@ -4,7 +4,7 @@ Changelog
 Upcoming
 --------
 
-The minimum Python version is 3.10.
+The minimum Python version is 3.11.
 
 Improvements
 ~~~~~~~~~~~~
