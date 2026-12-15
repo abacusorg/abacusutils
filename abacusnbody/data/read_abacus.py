@@ -195,7 +195,7 @@ def _read_asdf_file(fn, load, colname, dtype, verbose, kwargs, why):
     try:
         asdf_compression.validate('blsc')
     except Exception as e:
-        raise Exception(
+        raise RuntimeError(
             "Abacus ASDF extension not properly loaded! \
                         Try reinstalling abacusutils: `pip install 'abacusutils>=1'`, \
                         or updating ASDF: `pip install 'asdf>=2.8'`"
@@ -337,7 +337,7 @@ def _handle_pid(data, header, load, dtype, *, ppd=None, **_unused):
     if load == 'all':
         load = ('pid', 'lagr_pos', 'tagged', 'density', 'lagr_idx', 'aux')
     if ppd is None:
-        ppd = int(round(header['ppd']))
+        ppd = round(float(header['ppd']))
     pid_kwargs = {
         k: (k in load) for k in ('pid', 'lagr_pos', 'tagged', 'density', 'lagr_idx')
     }
