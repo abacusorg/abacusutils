@@ -287,11 +287,13 @@ Fields that do not pertain to a particular node type are zero.
      - float, (N, 3)
      - all
      - Position, Mpc/h, to 1/128 Mpc/h. Relative to the box center, except on light cone
-       nodes, which are relative to the light cone's origin.
+       nodes, which are relative to the light cone's origin. In ``where`` selections, use
+       ``x, y, z``.
    * - ``vel``
      - float, (N, 3)
      - all
-     - Velocity, km/s; see :ref:`aurora:Velocities`.
+     - Velocity, km/s; see :ref:`aurora:Velocities`. In ``where`` selections, use
+       ``vx, vy, vz``.
    * - ``mult``
      - int32
      - all
@@ -320,7 +322,7 @@ Fields that do not pertain to a particular node type are zero.
    * - ``pid``
      - uint16, (N, 3)
      - formation
-     - Lagrangian index (``pid_i, pid_j, pid_k``).
+     - Lagrangian index. In ``where`` selections, use ``pid_i, pid_j, pid_k``.
    * - ``density``, ``vel_disp``
      - float
      - all but formation
@@ -339,7 +341,7 @@ Fields that do not pertain to a particular node type are zero.
      - light cone
      - The light cone: 0 for ``LC00``, 1 for ``LC01``, and so on.
 
-These fields can all be used in ``where`` selections. The default fields are ``pos``,
+These fields can all be used in ``where`` selections, except as noted. The default fields are ``pos``,
 ``vel``, ``mult`` and ``control``.
 
 Following a MAP's history
@@ -451,12 +453,15 @@ Particle fields
      - float, (N, 3)
      - Position, Mpc/h, to 1/64 Mpc/h. Subsamples: relative to the box center.
        Light cones: relative to the light cone's origin, and not wrapped into the box.
+       In ``where`` selections, use ``x, y, z``.
    * - ``vel``
      - float, (N, 3)
-     - Velocity, km/s; see :ref:`aurora:Velocities`.
+     - Velocity, km/s; see :ref:`aurora:Velocities`. In ``where`` selections, use
+       ``vx, vy, vz``.
    * - ``pid``
      - uint16, (N, 3)
-     - Lagrangian index (``pid_i, pid_j, pid_k``). Meaningless for MAPs.
+     - Lagrangian index. In ``where`` selections, use ``pid_i, pid_j, pid_k``.
+       Meaningless for MAPs.
    * - ``density``, ``vel_disp``
      - float
      - Kernel estimates of the local dark matter density and velocity dispersion.
@@ -471,7 +476,7 @@ Particle fields
      - The MAP's velocity relative to the local dark matter (0 for particles); see
        :ref:`aurora:Relative velocities of MAPs`.
 
-These fields can all be used in ``where`` selections. The default fields are ``pos``, ``vel``,
+These fields can all be used in ``where`` selections, except as noted. The default fields are ``pos``, ``vel``,
 ``is_map`` and ``mult``.
 
 
