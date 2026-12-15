@@ -97,6 +97,8 @@ docstring-code-format = true
 [tool.ruff.lint.per-file-ignores]
 # `abacusnbody.hod.GRAND_HOD` is a documented import path; renaming it would break users
 "abacusnbody/hod/GRAND_HOD.py" = ["N999"]
+# generates Numba kernel source from the layout tables and execs it
+"abacusnbody/data/aurora/_codegen.py" = ["S102"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

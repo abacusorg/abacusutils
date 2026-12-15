@@ -19,7 +19,7 @@ verified against the ``vec2pix_nest64()`` that produces the indices
 
 import numpy as np
 
-__all__ = ['rel_vel_healpix_lookup', 'NSIDE', 'NPIX']
+__all__ = ['NPIX', 'NSIDE', 'rel_vel_healpix_lookup']
 
 #: HEALPix resolution parameter these vectors correspond to.
 NSIDE = 4

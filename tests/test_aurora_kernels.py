@@ -2,15 +2,13 @@
 Tests for the generated Numba decoders.
 """
 
+import aurora_reference as ref
 import numpy as np
 import pytest
-
-import aurora_reference as ref
-from abacusnbody.data.aurora import _codegen
-from abacusnbody.data.aurora._layouts import HEALSTRUCT, MAPNODE, OUTPUT_PARTICLE
-from abacusnbody.data.aurora import NODE_MERGER
 from aurora_common import assert_column, decode, random_records
 
+from abacusnbody.data.aurora import NODE_MERGER, _codegen
+from abacusnbody.data.aurora._layouts import HEALSTRUCT, MAPNODE, OUTPUT_PARTICLE
 
 # --------------------------------------------------------------------------------------
 # Decoding

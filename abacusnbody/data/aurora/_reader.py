@@ -34,15 +34,15 @@ import blosc2
 import numpy as np
 import yaml
 
+from ..asdf import ncpu_in_mask
 from . import _codegen as codegen
 from ._layouts import BY_COLNAME, FLOAT
-from ..asdf import ncpu_in_mask
 
 __all__ = [
     'NotStreamable',
+    'read',
     'read_file_info',
     'read_file_infos',
-    'read',
     'resolve_paths',
     'stack_headers',
 ]

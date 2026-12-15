@@ -28,7 +28,8 @@ from os.path import basename
 import numpy as np
 from astropy.table import Table
 
-from .aurora._layouts import BY_COLNAME, DEFAULT_LOAD as _AURORA_DEFAULT_LOAD
+from .aurora._layouts import BY_COLNAME
+from .aurora._layouts import DEFAULT_LOAD as _AURORA_DEFAULT_LOAD
 from .bitpacked import unpack_pids, unpack_rvint
 from .pack9 import unpack_pack9
 
@@ -138,7 +139,8 @@ def read_asdf(
         ``file_offsets[i + 1]`` of the table come from file ``i``, where
         ``file_offsets = meta['file_offsets']``.
     """
-    from .aurora import _dispatch, _reader as _aurora_reader
+    from .aurora import _dispatch
+    from .aurora import _reader as _aurora_reader
 
     unknown = sorted(set(kwargs) - _EXTRA_KWARGS)
     if unknown:

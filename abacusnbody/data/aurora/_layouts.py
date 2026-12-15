@@ -19,7 +19,8 @@ The C++ definitions in the Abacus source are authoritative: ``MapNode`` in
 unpacker for ``MapNode``.
 """
 
-from dataclasses import dataclass, field as dc_field
+from dataclasses import dataclass
+from dataclasses import field as dc_field
 
 import numpy as np
 

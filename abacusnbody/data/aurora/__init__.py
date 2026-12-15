@@ -19,17 +19,17 @@ from ._healpix_nside4 import rel_vel_healpix_lookup
 from ._layouts import NODE_FORMATION, NODE_LIGHTCONE, NODE_MERGER, NODE_TIMESLICE
 
 __all__ = [
-    'read_maplogs',
-    'read_subsamples',
-    'read_lightcone_particles',
-    'read_lightcone_healpix',
-    'read_one_header',
-    'timeslice_step',
     'NODE_FORMATION',
-    'NODE_MERGER',
     'NODE_LIGHTCONE',
+    'NODE_MERGER',
     'NODE_TIMESLICE',
+    'read_lightcone_healpix',
+    'read_lightcone_particles',
+    'read_maplogs',
+    'read_one_header',
+    'read_subsamples',
     'rel_vel_healpix_lookup',
+    'timeslice_step',
 ]
 
 

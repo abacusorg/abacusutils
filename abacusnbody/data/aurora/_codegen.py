@@ -25,7 +25,7 @@ import numpy as np
 
 from ._layouts import LUTS
 
-__all__ = ['decoder', 'compile_where', 'compact_by_mask']
+__all__ = ['compact_by_mask', 'compile_where', 'decoder']
 
 # What Numba raises for a function it cannot compile. UnsupportedBytecodeError (an
 # `import` in the body, say) is not a NumbaError, and older Numba lacks it.

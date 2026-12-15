@@ -9,10 +9,6 @@ import threading
 import asdf
 import numpy as np
 import pytest
-
-from abacusnbody.data import read_asdf
-from abacusnbody.data.aurora import _reader
-from abacusnbody.data.aurora._layouts import BY_COLNAME
 from aurora_common import (
     FILES,
     LC_RV,
@@ -27,6 +23,9 @@ from aurora_common import (
     reference_columns,
 )
 
+from abacusnbody.data import read_asdf
+from abacusnbody.data.aurora import _reader
+from abacusnbody.data.aurora._layouts import BY_COLNAME
 
 # --------------------------------------------------------------------------------------
 # Single files
@@ -55,7 +54,7 @@ def test_unknown_keywords_rejected():
 
 
 def test_maplog_redshift_field():
-    _, want, header = reference_columns(MAPLOG)
+    _, want, _ = reference_columns(MAPLOG)
     t = read_asdf(MAPLOG, load=('timestep', 'redshift'))
     assert_column(t['redshift'], want['redshift'], 'redshift')
     assert 'redshift' not in read_asdf(MAPLOG, load='all').colnames
@@ -184,7 +183,7 @@ def test_frame_larger_than_tree_is_rejected(tmp_path):
     path = _with_frame(tmp_path / 'short.asdf', SUBSAMPLE, frame, nrows=9000)
     with pytest.raises(_reader.NotStreamable):
         _reader.read_file_info(path)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         read_asdf(path)
 
 
@@ -321,7 +320,7 @@ def test_failed_chunks_do_not_hang(tmp_path):
     def run():
         try:
             read_asdf([SUBSAMPLE] + [bad] * 6, load=('pos',), nthreads=2)
-        except Exception as e:
+        except ValueError as e:
             result['error'] = e
 
     t = threading.Thread(target=run, daemon=True)

@@ -10,9 +10,8 @@ read through asdf.
 from pathlib import Path
 
 import asdf
-import numpy as np
-
 import aurora_reference as ref
+import numpy as np
 
 from abacusnbody.data.aurora import _codegen
 

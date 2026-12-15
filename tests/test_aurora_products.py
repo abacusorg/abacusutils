@@ -6,17 +6,6 @@ import inspect
 
 import numpy as np
 import pytest
-
-from abacusnbody.data import read_asdf
-from abacusnbody.data.aurora import (
-    NODE_TIMESLICE,
-    read_lightcone_healpix,
-    read_lightcone_particles,
-    read_maplogs,
-    read_one_header,
-    read_subsamples,
-    timeslice_step,
-)
 from aurora_common import (
     LC_HEAL,
     LC_RV,
@@ -27,6 +16,17 @@ from aurora_common import (
     PACK9,
     SUBSAMPLE,
     assert_column,
+)
+
+from abacusnbody.data import read_asdf
+from abacusnbody.data.aurora import (
+    NODE_TIMESLICE,
+    read_lightcone_healpix,
+    read_lightcone_particles,
+    read_maplogs,
+    read_one_header,
+    read_subsamples,
+    timeslice_step,
 )
 
 PRODUCTS = [

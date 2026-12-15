@@ -32,6 +32,7 @@ Deviations, so that small files still exercise multi-chunk and multi-block reads
 """
 
 import argparse
+import itertools
 import re
 import struct
 from pathlib import Path
@@ -82,7 +83,7 @@ def frame(raw, recbytes, variable):
     if variable:
         bounds = np.rint(np.cumsum((0,) + SEGMENTS) * n).astype(int)
         segments = [
-            raw[a * recbytes : b * recbytes] for a, b in zip(bounds[:-1], bounds[1:])
+            raw[a * recbytes : b * recbytes] for a, b in itertools.pairwise(bounds)
         ]
     else:
         segments = [raw]

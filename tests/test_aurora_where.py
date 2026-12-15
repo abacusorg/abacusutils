@@ -8,10 +8,6 @@ import warnings
 
 import numpy as np
 import pytest
-
-from abacusnbody.data import read_asdf
-from abacusnbody.data.aurora._layouts import BY_COLNAME
-from abacusnbody.data.aurora import NODE_FORMATION, NODE_TIMESLICE
 from aurora_common import (
     LC_HEAL,
     LC_RV,
@@ -23,6 +19,10 @@ from aurora_common import (
     assert_column,
     reference_columns,
 )
+
+from abacusnbody.data import read_asdf
+from abacusnbody.data.aurora import NODE_FORMATION, NODE_TIMESLICE
+from abacusnbody.data.aurora._layouts import BY_COLNAME
 
 
 def predicate_args(layout, pred, cols):
@@ -103,7 +103,7 @@ def test_where_closure_over_local_variable():
     for mmin in (20, 200):
         with warnings.catch_warnings():
             warnings.simplefilter('error')
-            t = read_asdf(SUBSAMPLE, load=('mult',), where=lambda mult: mult >= mmin)
+            t = read_asdf(SUBSAMPLE, load=('mult',), where=lambda mult: mult >= mmin)  # noqa: B023
         assert_column(t['mult'], want['mult'][want['mult'] >= mmin])
 
 
@@ -150,7 +150,7 @@ def test_where_integer_fields_take_bitwise_ops():
 
 
 def test_where_multiple_files():
-    pred = lambda node_type, mult: (node_type == NODE_TIMESLICE) & (mult > 25)  # noqa: E731
+    pred = lambda node_type, mult: (node_type == NODE_TIMESLICE) & (mult > 25)
     load = ('pos', 'mult', 'timestep')
     parts = [read_asdf(p, load=load, where=pred) for p in (MAPLOG, MAPLOG2)]
     t = read_asdf([MAPLOG, MAPLOG2], load=load, where=pred)
@@ -165,7 +165,7 @@ def test_where_multiple_files():
 
 
 def test_where_nthreads_does_not_change_results():
-    pred = lambda is_map, mult: ~is_map | (mult > 20)  # noqa: E731
+    pred = lambda is_map, mult: ~is_map | (mult > 20)
     a = read_asdf([LC_RV, LC_RV2], load='all', where=pred, nthreads=1)
     b = read_asdf([LC_RV, LC_RV2], load='all', where=pred, nthreads=4)
     for name in a.colnames:
@@ -214,9 +214,9 @@ def test_where_redshift_has_the_column_precision(dtype, compiled):
     z = np.asarray(read_asdf(MAPLOG, load=('redshift',), dtype=dtype)['redshift'])
     zcut = np.sort(z)[len(z) // 2]
     if compiled:
-        pred = lambda redshift: redshift == zcut  # noqa: E731
+        pred = lambda redshift: redshift == zcut
     else:
-        pred = lambda redshift: _py_eq(redshift, zcut)  # noqa: E731
+        pred = lambda redshift: _py_eq(redshift, zcut)
     with warnings.catch_warnings():
         warnings.simplefilter('error' if compiled else 'ignore')
         got = read_asdf(MAPLOG, load=('redshift',), where=pred, dtype=dtype)
