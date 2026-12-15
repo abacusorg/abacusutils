@@ -138,7 +138,9 @@ def test_decompress_aggregated_cframe():
     cparams = {'typesize': 1}
     combined = blosc2.SChunk(chunksize=chunksize, cparams=cparams)
     parts = []
-    for i, nbytes in enumerate([3 * chunksize + 1234, 2 * chunksize + 55, chunksize + 7]):
+    for i, nbytes in enumerate(
+        [3 * chunksize + 1234, 2 * chunksize + 55, chunksize + 7]
+    ):
         part = np.full(nbytes, i + 1, dtype=np.uint8)
         accum = blosc2.SChunk(chunksize=chunksize, cparams=cparams)
         for off in range(0, nbytes, chunksize):
