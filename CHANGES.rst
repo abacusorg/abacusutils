@@ -23,6 +23,8 @@ Improvements
   read one Aurora product each, with only the arguments that apply to it
 - aurora: new ``timeslice_step``, the MAP log step that holds the timeslice requested
   at a given redshift
+- aurora: new ``read_one_header``, the header of the first file a path names, for
+  simulation-level values before a read
 - docs: new AbacusAurora page, a guide to the Aurora products and their fields, and to
   how the readers use threads and memory
 

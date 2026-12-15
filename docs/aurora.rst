@@ -103,6 +103,17 @@ Quick start
         ),
     )
 
+    # The MAPs of at least 200 particles at z = 0.1228, a MAP log timeslice
+    # with no subsample output
+    header = aurora.read_one_header(f'{sim}/maplogs/')
+    step = aurora.timeslice_step(header, 0.1228)
+    t = aurora.read_maplogs(
+        f'{sim}/maplogs/',
+        where=lambda node_type, timestep, mult: (
+            (node_type == aurora.NODE_TIMESLICE) & (timestep == step) & (mult >= 200)
+        ),
+    )
+
 
 Reading files
 -------------
@@ -139,7 +150,11 @@ Fields
 ``load`` names the fields to read, as a string, a list, or ``'all'`` for every field.
 The fields are listed below for each product, and each reader has a default set. Reading
 fewer fields saves memory and time. ``load=[]`` reads only the headers: the table is
-empty, and its ``meta`` holds the headers.
+empty, and its ``meta`` holds the headers. To get simulation-level values, such as
+``ParticleMassHMsun`` or ``MapLogRedshifts``, before a read,
+:func:`~abacusnbody.data.aurora.read_one_header` is quicker: it reads the header of just
+the first file, unstacked, where ``load=[]`` reads every file's header and stacks them
+(see :ref:`aurora:Metadata`).
 
 ``dtype`` sets the precision of the floating-point fields: ``np.float32`` (the default)
 or ``np.float64``. Integer fields have the types listed in the tables below.
@@ -375,14 +390,14 @@ in different simulations will correspond to different redshifts. And note that f
 on exactly the output epoch, but this is not true for ``MapLogRedshifts``, so
 MAP log epochs may not line up exactly from sim to sim.
 
-To look up the step number corresponding to a redshift for a given simulation, use
-the :func:`~abacusnbody.data.aurora.timeslice_step` helper. It attempts to break ties
-in the same way that Abacus does:
+To look up the step number corresponding to a redshift for a given simulation, use the
+:func:`~abacusnbody.data.aurora.timeslice_step` helper. It attempts to break ties in the
+same way that Abacus does:
 
 .. code-block:: python
 
-    fn = f'{sim}/maplogs/col000/maplog_z0.00_000_000.asdf'
-    step = aurora.timeslice_step(aurora.read_maplogs(fn, load=[]).meta, 0.5)
+    header = aurora.read_one_header(f'{sim}/maplogs/')
+    step = aurora.timeslice_step(header, 0.1228)
 
     t = aurora.read_maplogs(
         f'{sim}/maplogs/',
@@ -391,9 +406,16 @@ in the same way that Abacus does:
         ),
     )
 
-For a redshift only in ``MapLogRedshifts``, it returns the step that starts nearest to
-it, where Abacus recorded the timeslice, so the nodes' ``redshift`` is near the requested
-one rather than equal to it.
+For a redshift only in ``MapLogRedshifts``, like 0.1228 here, Abacus does not shorten a
+step to land on it: it records the timeslice at the start of the step that starts nearest
+to it, which is the step this returns. The nodes' ``redshift`` is that step's, the epoch
+of their positions and velocities.
+
+At the ``TimeSliceRedshifts_Subsample`` redshifts, the subsamples also hold the MAPs:
+every subsample includes every MAP, written in the same step as the timeslice nodes,
+with finer positions (2\ :sup:`-17` Mpc/h rather than 1/128 Mpc/h). Select them with
+``where=lambda is_map: is_map``. The MAP log timeslices add the other ``MapLogRedshifts``,
+and the MAPs' histories.
 
 
 Subsamples and light cone particles
@@ -745,5 +767,7 @@ API
 .. autofunction:: read_lightcone_particles
 
 .. autofunction:: read_lightcone_healpix
+
+.. autofunction:: read_one_header
 
 .. autofunction:: timeslice_step

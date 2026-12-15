@@ -23,6 +23,7 @@ __all__ = [
     'read_subsamples',
     'read_lightcone_particles',
     'read_lightcone_healpix',
+    'read_one_header',
     'timeslice_step',
     'NODE_FORMATION',
     'NODE_MERGER',
@@ -71,14 +72,18 @@ def read_maplogs(
         split into ``x, y, z``, ``vx, vy, vz`` and ``pid_i, pid_j, pid_k``. It is
         compiled by Numba and applied before unpacking; see :ref:`aurora:Selecting rows`
         for what it may contain. For example, the MAPs of at least 200 particles in the
-        timeslice at step 800::
+        timeslice at z = 0.5, whose step :func:`timeslice_step` finds::
 
-            from abacusnbody.data.aurora import NODE_TIMESLICE
+            from abacusnbody.data import aurora
 
-            t = read_maplogs(
+            header = aurora.read_one_header(fn)
+            step = aurora.timeslice_step(header, 0.5)
+            t = aurora.read_maplogs(
                 fn,
                 where=lambda node_type, timestep, mult: (
-                    (node_type == NODE_TIMESLICE) & (timestep == 800) & (mult >= 200)
+                    (node_type == aurora.NODE_TIMESLICE)
+                    & (timestep == step)
+                    & (mult >= 200)
                 ),
             )
 
@@ -100,6 +105,42 @@ def read_maplogs(
         headers of several files are stacked.
     """
     return _read_product('maplogs', fn, load, where, dtype, nthreads, nthreads_io)
+
+
+def read_one_header(fn):
+    """
+    Read the header of the first file that ``fn`` names, and of no other file.
+
+    Simulation-level values, such as ``ParticleMassHMsun``, ``BoxSizeHMpc``,
+    ``MapLogRedshifts`` or the ``LC*`` keys, are the same in every file, so this gets
+    them before a read from a single header, however many files ``fn`` names. Values
+    that vary from file to file, such as ``NodeRankX`` and ``NodeRankZ``, need
+    ``read_*(fn, load=[]).meta``, which stacks every file's header.
+
+    Parameters
+    ----------
+    fn: str, path, or list of them
+        Anything the readers take: a file, a directory, a glob pattern, or a list of
+        these, with its files in the same order; see :ref:`aurora:Paths`.
+
+    Returns
+    -------
+    header: dict
+        What ``meta`` is for a read of that file alone: the header for MAP logs and
+        subsamples, and a dict of the ``header_read`` and ``header_write`` sections for
+        light cone files. The first file in a light cone step directory is a
+        ``*_heal.asdf`` file, whose header has ``HealStructLayout`` and
+        ``HealStructDistQuantumHMpc``, where a ``*_rv.asdf`` file's has
+        ``LightconeParticleLayout`` and ``rel_vel_healpix_lookup``.
+    """
+    from . import _dispatch
+    from ._reader import resolve_paths
+
+    paths, _ = resolve_paths(fn)
+    infos, why = _dispatch.file_infos(paths[:1], None, 1)
+    if infos is None:
+        raise ValueError(f'cannot read an Aurora header: {why}')
+    return infos[0].meta
 
 
 # Step_to_Z is written with 6 decimals, so entries for the same redshift can differ in the

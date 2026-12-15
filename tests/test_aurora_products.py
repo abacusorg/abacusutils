@@ -13,6 +13,7 @@ from abacusnbody.data.aurora import (
     read_lightcone_healpix,
     read_lightcone_particles,
     read_maplogs,
+    read_one_header,
     read_subsamples,
     timeslice_step,
 )
@@ -181,3 +182,51 @@ def test_timeslice_step_needs_a_maplog_header():
     ):
         with pytest.raises(ValueError, match='Step_to_Z'):
             timeslice_step(meta, 0.5)
+
+
+def _assert_same_header(a, b):
+    assert a.keys() == b.keys()
+    for key in a:
+        if isinstance(a[key], dict):
+            _assert_same_header(a[key], b[key])
+        else:
+            assert np.array_equal(a[key], b[key]), key
+
+
+def test_read_one_header_reads_only_the_first_file(monkeypatch):
+    from abacusnbody.data.aurora import _dispatch
+
+    read = []
+    real = _dispatch.read_file_info
+
+    def spy(path):
+        read.append(path)
+        return real(path)
+
+    monkeypatch.setattr(_dispatch, 'read_file_info', spy)
+    header = read_one_header(MINI / 'maplogs')
+    assert read == [str(MAPLOG)]
+    _assert_same_header(header, read_maplogs(MAPLOG, load=[]).meta)
+
+
+def test_read_one_header_takes_what_the_readers_take():
+    want = read_maplogs(MAPLOG2, load=[]).meta
+    for fn in (MAPLOG2, f'{MINI}/maplogs/col000/*_001.asdf', [MAPLOG2, MAPLOG]):
+        _assert_same_header(read_one_header(fn), want)
+
+
+def test_read_one_header_light_cones():
+    header = read_one_header(LC_RV)
+    assert set(header) == {'header_read', 'header_write'}
+    _assert_same_header(header, read_lightcone_particles(LC_RV, load=[]).meta)
+    # a step directory's first file is its HEALPix file
+    assert 'HealStructLayout' in read_one_header(LC_RV.parent)['header_read']
+
+
+def test_read_one_header_gives_timeslice_step_its_header():
+    assert timeslice_step(read_one_header(MINI / 'maplogs'), 0.5) == 800
+
+
+def test_read_one_header_rejects_other_files():
+    with pytest.raises(ValueError, match='cannot read an Aurora header'):
+        read_one_header(PACK9)
