@@ -4,7 +4,9 @@ Changelog
 Upcoming
 --------
 
-The minimum Python version is 3.11.
+The minimum Python version is 3.11, and the minimum versions of astropy (6.1), scipy
+(1.13), numba (0.60), h5py (3.11), asdf-astropy (0.6), blosc (1.11), msgpack (1.0.5)
+and PyYAML (6.0) are raised to the oldest that work with it and with NumPy 2.
 
 Improvements
 ~~~~~~~~~~~~

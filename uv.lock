@@ -58,9 +58,9 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "asdf", specifier = ">=3.1.0" },
-    { name = "asdf-astropy", specifier = ">=0.3" },
-    { name = "astropy", specifier = ">=4.0.0" },
-    { name = "blosc", specifier = ">=1.9.2" },
+    { name = "asdf-astropy", specifier = ">=0.6.0" },
+    { name = "astropy", specifier = ">=6.1.0" },
+    { name = "blosc", specifier = ">=1.11.0" },
     { name = "blosc2", specifier = ">=4.2.0" },
     { name = "classy", marker = "extra == 'all'" },
     { name = "click", marker = "extra == 'all'" },
@@ -69,14 +69,14 @@ requires-dist = [
     { name = "dynesty", marker = "extra == 'all'" },
     { name = "emcee", marker = "extra == 'all'" },
     { name = "getdist", marker = "extra == 'all'" },
-    { name = "h5py" },
-    { name = "msgpack", specifier = ">=1" },
-    { name = "numba", specifier = ">=0.56" },
+    { name = "h5py", specifier = ">=3.11.0" },
+    { name = "msgpack", specifier = ">=1.0.5" },
+    { name = "numba", specifier = ">=0.60.0" },
     { name = "numpy", specifier = ">=2.0.0" },
     { name = "parallel-numpy-rng", specifier = ">=0.2.0" },
-    { name = "pyyaml" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "schwimmbad", marker = "extra == 'all'" },
-    { name = "scipy", specifier = ">=1.5.0" },
+    { name = "scipy", specifier = ">=1.13.0" },
     { name = "zenbu-fftw", marker = "extra == 'all'", specifier = ">=1" },
 ]
 provides-extras = ["all"]
