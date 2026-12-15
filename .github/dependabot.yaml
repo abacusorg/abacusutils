@@ -16,3 +16,8 @@ updates:
       uv:
         patterns:
           - "*"
+      # security fixes skip the schedule and cooldown, and are not in the group above
+      uv-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
