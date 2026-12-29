@@ -21,6 +21,8 @@ Breaking Changes
 
 Improvements
 ~~~~~~~~~~~~
+- AbacusHOD: prepare and load subsamples with a non-default seed using
+  ``sim_params['subsample_seed']`` (#182)
 - asdf: implement Blosc2 (``bsc2``) compression
 - aurora: unpack maplogs, ``output_particle``, and HEALPix records with fused Numba
   kernels generated for the requested fields

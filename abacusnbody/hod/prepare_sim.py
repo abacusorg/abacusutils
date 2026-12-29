@@ -1134,7 +1134,7 @@ def main(
     params=None,
     alt_simname=None,
     alt_z=None,
-    newseed=600,
+    newseed=None,
     halo_lc=False,
     overwrite=1,
     is_bgs=False,
@@ -1151,6 +1151,8 @@ def main(
         config['sim_params']['sim_name'] = alt_simname
     if alt_z:
         config['sim_params']['z_mock'] = alt_z
+    if newseed is None:
+        newseed = config['sim_params'].get('subsample_seed', 600)
 
     simname = config['sim_params']['sim_name']  # "AbacusSummit_base_c000_ph006"
     simdir = config['sim_params']['sim_dir']
@@ -1320,8 +1322,7 @@ if __name__ == '__main__':
     )
     parser.add_argument(
         '--newseed',
-        help='alternative random number seed, positive integer',
-        default=600,
+        help='random number seed, positive integer; overrides subsample_seed in the config',
         type=int,
     )
     parser.add_argument(

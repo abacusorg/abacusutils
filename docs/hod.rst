@@ -148,6 +148,13 @@ You can run ``load_sims`` on command line with ::
 Within Python, you can run the same script with ``from abacusnbody.hod import prepare_sim``
 and then ``prepare_sim.main("/path/to/config.yaml")``.
 
+To prepare the subsamples with a different random seed, set ``subsample_seed``
+under ``sim_params`` (the default is 600). The seed is part of the subsample file
+names, and ``AbacusHOD`` uses the same setting to find the files. If you override it
+with ``--newseed`` when running ``prepare_sim``, set ``subsample_seed`` to the same
+value before loading the subsamples. The ``reseed`` argument to ``run_hod``
+independently controls the random draws used to populate the halos.
+
 If your config file lives in the default location, i.e. ``./config``, then you
 can ignore the ``-path2config`` flag.
 Once that is finished, you can construct the ``AbacusHOD`` object and run fast
