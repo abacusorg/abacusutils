@@ -11,12 +11,15 @@ To generate new reference, run with reference_mode = True:
 from base directory
 """
 
+import shutil
 import tempfile
 from os.path import dirname
 from os.path import join as pjoin
+from pathlib import Path
 
 import h5py
 import numba
+import pytest
 import yaml
 from astropy.io import ascii
 from common import assert_close
@@ -36,6 +39,33 @@ EXAMPLE_SUBSAMPLE_PARTS = pjoin(
 )
 EXAMPLE_LRGS = pjoin(REFDIR, 'Mini_N64_L32/z0.000/galaxies_rsd/LRGs.dat')
 EXAMPLE_ELGS = pjoin(REFDIR, 'Mini_N64_L32/z0.000/galaxies_rsd/ELGs.dat')
+
+
+@pytest.mark.parametrize('seed', [None, 123])
+@pytest.mark.parametrize('multi_tracer', [False, True])
+def test_subsample_seed(tmp_path, seed, multi_tracer):
+    """Both staging passes should use the selected halo and particle files."""
+    from abacusnbody.hod.abacus_hod import AbacusHOD
+
+    with open(EXAMPLE_CONFIG) as fp:
+        config = yaml.safe_load(fp)
+    config['HOD_params']['tracer_flags']['ELG'] = multi_tracer
+    config['HOD_params']['want_AB'] = False  # Reference files have no env sidecars.
+    sim = config['sim_params']
+    sim.update(sim_dir=TESTDIR, subsample_dir=tmp_path, output_dir=tmp_path)
+    if seed is not None:
+        sim['subsample_seed'] = seed
+    subdir = Path(sim['sim_name']) / 'z0.000'
+    (tmp_path / subdir).mkdir(parents=True)
+    for src in (Path(REFDIR) / subdir).glob('*.h5'):
+        name = src.name if seed is None else src.name.replace('seed600', f'seed{seed}')
+        if not multi_tracer:
+            name = name.replace('_MT', '')
+        shutil.copyfile(src, tmp_path / subdir / name)
+
+    hod = AbacusHOD(sim, config['HOD_params'])
+    assert len(hod.halo_data['hid']) > 0
+    assert len(hod.particle_data['phid']) > 0
 
 
 # @pytest.mark.xfail

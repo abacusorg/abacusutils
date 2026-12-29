@@ -65,6 +65,7 @@ class AbacusHOD:
                 * ``sim_dir``: str, the directory that the simulation lives in, e.g. '/path/to/AbacusSummit/'.
                 * ``output_dir``: str, the diretory to save galaxy to, e.g. '/my/output/galalxies'.
                 * ``subsample_dir``: str, where to save halo+particle subsample, e.g. '/my/output/subsamples/'.
+                * ``subsample_seed``: int, seed used by ``prepare_sim`` to name the subsample files (default 600).
                 * ``z_mock``: float, which redshift slice, e.g. 0.5.
 
         HOD_params: dict
@@ -101,6 +102,7 @@ class AbacusHOD:
         self.sim_name = sim_params['sim_name']
         self.sim_dir = sim_params['sim_dir']
         self.subsample_dir = sim_params['subsample_dir']
+        self.subsample_seed = sim_params.get('subsample_seed', 600)
         self.z_mock = sim_params['z_mock']
         self.output_dir = sim_params.get('output_dir', './')
         self.halo_lc = sim_params.get('halo_lc', False)
@@ -308,34 +310,24 @@ class AbacusHOD:
         params['numslabs'] = end - start
         self.lbox = header['BoxSize']
 
-        # count ther number of halos and particles
+        # Count and load the same files in both passes through the slabs.
+        multi_tracer = 'ELG' in self.tracers or 'QSO' in self.tracers or self.force_mt
+
+        def subsample_paths(eslab):
+            stem = f'xcom_{eslab:d}_seed{self.subsample_seed:d}_abacushod_oldfenv'
+            if multi_tracer:
+                stem += '_MT'
+            ranks = '_withranks' if self.want_ranks else ''
+            return (
+                subsample_dir / f'halos_{stem}_new.h5',
+                subsample_dir / f'particles_{stem}{ranks}_new.h5',
+            )
+
+        # Count the number of halos and particles
         Nhalos = np.zeros(params['numslabs'])
         Nparts = np.zeros(params['numslabs'])
         for eslab in range(start, end):
-            if (
-                ('ELG' not in self.tracers)
-                and ('QSO' not in self.tracers)
-                and (not self.force_mt)
-            ):
-                halofilename = subsample_dir / (
-                    f'halos_xcom_{eslab:d}_seed600_abacushod_oldfenv'
-                )
-                particlefilename = subsample_dir / (
-                    f'particles_xcom_{eslab:d}_seed600_abacushod_oldfenv'
-                )
-            else:
-                halofilename = subsample_dir / (
-                    f'halos_xcom_{eslab:d}_seed600_abacushod_oldfenv_MT'
-                )
-                particlefilename = subsample_dir / (
-                    f'particles_xcom_{eslab:d}_seed600_abacushod_oldfenv_MT'
-                )
-
-            if self.want_ranks:
-                particlefilename = str(particlefilename) + '_withranks'
-            halofilename = str(halofilename) + '_new.h5'
-            particlefilename = str(particlefilename) + '_new.h5'
-
+            halofilename, particlefilename = subsample_paths(eslab)
             newfile = h5py.File(halofilename, 'r')
             Nhalos[eslab - start] = len(newfile['halos'])
             if self.z_type == 'primary' or self.z_type == 'lightcone':
@@ -392,30 +384,7 @@ class AbacusHOD:
         parts_ticker = 0
         for eslab in range(start, end):
             self.logger.info(f'Loading simulation slab {eslab}')
-            if (
-                ('ELG' not in self.tracers)
-                and ('QSO' not in self.tracers)
-                and (not self.force_mt)
-            ):
-                halofilename = subsample_dir / (
-                    f'halos_xcom_{eslab:d}_seed600_abacushod_oldfenv'
-                )
-                particlefilename = subsample_dir / (
-                    f'particles_xcom_{eslab:d}_seed600_abacushod_oldfenv'
-                )
-            else:
-                halofilename = subsample_dir / (
-                    f'halos_xcom_{eslab:d}_seed600_abacushod_oldfenv_MT'
-                )
-                particlefilename = subsample_dir / (
-                    f'particles_xcom_{eslab:d}_seed600_abacushod_oldfenv_MT'
-                )
-
-            if self.want_ranks:
-                particlefilename = str(particlefilename) + '_withranks'
-            halofilename = str(halofilename) + '_new.h5'
-            particlefilename = str(particlefilename) + '_new.h5'
-
+            halofilename, particlefilename = subsample_paths(eslab)
             newfile = h5py.File(halofilename, 'r')
             maskedhalos = newfile['halos']
 
