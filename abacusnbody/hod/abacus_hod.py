@@ -65,7 +65,7 @@ class AbacusHOD:
                 * ``sim_dir``: str, the directory that the simulation lives in, e.g. '/path/to/AbacusSummit/'.
                 * ``output_dir``: str, the diretory to save galaxy to, e.g. '/my/output/galalxies'.
                 * ``subsample_dir``: str, where to save halo+particle subsample, e.g. '/my/output/subsamples/'.
-                * ``subsample_seed``: int, seed used by ``prepare_sim`` to name the subsample files (default 600).
+                * ``subsample_seed``: int, seed for ``prepare_sim``, included in the subsample file names (default 600).
                 * ``z_mock``: float, which redshift slice, e.g. 0.5.
 
         HOD_params: dict

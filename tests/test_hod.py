@@ -13,6 +13,7 @@ from base directory
 
 import shutil
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from os.path import dirname
 from os.path import join as pjoin
 from pathlib import Path
@@ -66,6 +67,35 @@ def test_subsample_seed(tmp_path, seed, multi_tracer):
     hod = AbacusHOD(sim, config['HOD_params'])
     assert len(hod.halo_data['hid']) > 0
     assert len(hod.particle_data['phid']) > 0
+
+
+@pytest.mark.parametrize(
+    ('config_seed', 'newseed', 'expected'),
+    [(None, None, 600), (123, None, 123), (123, 456, 456)],
+)
+def test_prepare_sim_seed(tmp_path, monkeypatch, config_seed, newseed, expected):
+    """prepare_sim should use the config seed unless newseed overrides it."""
+    from abacusnbody.hod import prepare_sim
+
+    with open(EXAMPLE_CONFIG) as fp:
+        config = yaml.safe_load(fp)
+    config['sim_params'].update(sim_dir=TESTDIR, subsample_dir=f'{tmp_path}/')
+    if config_seed is not None:
+        config['sim_params']['subsample_seed'] = config_seed
+
+    seeds = []
+    monkeypatch.setattr(
+        prepare_sim, 'prepare_slab', lambda i, **kwargs: seeds.append(kwargs['newseed'])
+    )
+    # Threads, because spawned processes would not see the patched prepare_slab
+    monkeypatch.setattr(
+        prepare_sim.concurrent.futures,
+        'ProcessPoolExecutor',
+        lambda max_workers, mp_context: ThreadPoolExecutor(max_workers),
+    )
+    prepare_sim.main(EXAMPLE_CONFIG, params=config, newseed=newseed)
+    assert seeds
+    assert set(seeds) == {expected}
 
 
 # @pytest.mark.xfail
